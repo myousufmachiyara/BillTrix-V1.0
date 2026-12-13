@@ -83,6 +83,7 @@
                 </div>
                 <div class="bt-quick" style="float:right; display:flex; align-items:center; gap:8px; height:50px; margin-right:16px;">
                     <span class="d-none d-lg-inline text-muted small me-2"><i class="fas fa-store me-1"></i>{{ $business?->name }} · {{ auth()->user()->branch?->name }}</span>
+                    @include('partials.bell')
                     @if ($business?->feature('pos') && auth()->user()->can('pos.use'))
                         <a href="{{ route('pos') }}" class="btn btn-success btn-sm" title="{{ __('Point of sale') }}"><i class="fas fa-cash-register"></i> {{ __('POS') }}</a>
                     @endif
@@ -96,6 +97,7 @@
                 <a href="{{ route('dashboard') }}" class="logo">
                     <img class="pt-2" src="{{ asset('assets/img/billtrix-logo-black.png') }}" width="35%" alt="BillTrix">
                 </a>
+                <div style="position:absolute; right:110px; top:12px;">@include('partials.bell')</div>
                 <div class="userbox" style="float:right !important;">
                     <a href="#" data-bs-toggle="dropdown" style="margin-right: 20px;">
                         <div class="profile-info">
@@ -146,7 +148,10 @@
                 @endif
                 <div class="bt-pagebar">
                     <h2>{{ __(html_entity_decode(trim($__env->yieldContent('title', 'Dashboard')), ENT_QUOTES)) }}</h2>
-                    <div class="d-flex flex-wrap gap-2 no-print">@yield('header-actions')</div>
+                    <div class="d-flex flex-wrap gap-2 no-print">
+                        @if (request()->routeIs('dashboard', 'reports.*', '*.index') && ! request()->routeIs('settings.*', 'notifications.*'))@include('partials.branch-filter')@endif
+                        @yield('header-actions')
+                    </div>
                 </div>
 
                 @if (session('success'))
@@ -207,7 +212,7 @@
     <script>window.BT_SW = @js(asset('sw.js'));
         window.BT_I18N = @js(app()->getLocale() === 'en' ? null : collect(['Search…', 'Search product…', 'In stock (base units)', 'in stock', 'pending', 'of', 'Batch', 'Auto — earliest expiry first', 'exp',
             'Batch no.', 'Expiry', 'Remove', 'Below cost', 'This bill alone exceeds the credit limit of', 'Add at least one item.', 'Balance', 'Account…', 'Difference', 'Balanced',
-            'Choose challans of one customer'])->mapWithKeys(fn ($k) => [$k => __($k)]));</script>
+            'Choose challans of one customer', 'Customer', 'Supplier'])->mapWithKeys(fn ($k) => [$k => __($k)]));</script>
     <script src="{{ asset('assets/js/billtrix.js') }}?v={{ @filemtime(public_path('assets/js/billtrix.js')) }}"></script>
     @if (session('print'))
         <script>window.open(@json(session('print')), '_blank');</script>

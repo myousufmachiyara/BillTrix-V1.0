@@ -104,6 +104,8 @@ class UserController extends Controller
             'branch_id' => ['required', $this->owned('branches')],
             'role' => ['required', Rule::exists('roles', 'name')->where('business_id', \App\Support\Tenant::idOrFail())],
             'password' => [$user ? 'nullable' : 'required', 'confirmed', Password::min(8)],
-        ]) + ['is_active' => $request->boolean('is_active')];
+        ]) + ['is_active' => $request->boolean('is_active'),
+            // The owner always sees every branch.
+            'restrict_to_branch' => $request->boolean('restrict_to_branch') && $request->input('role') !== 'Owner'];
     }
 }

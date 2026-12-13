@@ -32,6 +32,7 @@ class BusinessController extends Controller
         'customer_prices' => ['Customer-specific prices', 'Agree a special rate per product with a customer.'],
         'wht' => ['Withholding tax', 'Collect income tax on sales and deduct it on purchases at filer / non-filer rates.'],
         'batches' => ['Batches & expiry', 'Track batch numbers and expiry dates for selected products (FEFO picking).'],
+        'pdc' => ['Post-dated cheques', 'Track cheques received and issued until they clear or bounce. They post to the accounts only when they clear.'],
         'variants' => ['Product variations', 'Sizes, colours and other options per product, each with its own SKU, barcode, price and stock.'],
     ];
 
@@ -81,6 +82,9 @@ class BusinessController extends Controller
             'fbr_local_url' => ['nullable', 'url'],
             'fbr_service_fee' => ['nullable', 'numeric', 'between:0,100'],
             'fbr_sale_type' => ['nullable', 'string', 'max:100'],
+            'notify' => ['array'],
+            'notify_received_days' => ['nullable', 'integer', 'between:0,30'],
+            'notify_issued_days' => ['nullable', 'integer', 'between:0,30'],
         ]);
 
         // Store every switch explicitly so changing the category preset later doesn't flip them.
@@ -88,6 +92,12 @@ class BusinessController extends Controller
         foreach (array_keys(self::FEATURES) as $key) {
             $settings[$key] = (bool) ($data['features'][$key] ?? false);
         }
+        foreach (array_keys(\App\Services\Alerts::TYPES) as $key) {
+            $settings['notify_'.$key] = (bool) ($data['notify'][$key] ?? false);
+        }
+        $settings['notify_received_days'] = (int) ($data['notify_received_days'] ?? 1);
+        $settings['notify_issued_days'] = (int) ($data['notify_issued_days'] ?? 3);
+        $settings['notify_push'] = $request->boolean('notify_push');
         $settings['invoice_layout'] = $data['invoice_layout'];
         $settings['thermal_width'] = (int) $data['thermal_width'];
         $settings['invoice_footer'] = $data['invoice_footer'];

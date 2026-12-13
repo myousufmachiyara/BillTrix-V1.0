@@ -12,7 +12,7 @@
             @foreach ($users as $u)
                 <tr>
                     <td>{{ $u->name }}</td><td>{{ $u->email }}</td><td>{{ $u->roles->pluck('name')->join(', ') }}</td>
-                    <td>{{ $u->branch?->name }}</td><td>{{ $u->last_login_at?->diffForHumans() ?? '—' }}</td>
+                    <td>{{ $u->branch?->name }}@if ($u->restrict_to_branch) <span class="badge bg-light text-dark" title="{{ __('Sees this branch only') }}"><i class="fas fa-lock"></i> {{ __('own branch') }}</span>@endif</td><td>{{ $u->last_login_at?->diffForHumans() ?? '—' }}</td>
                     <td>{!! $u->is_active ? '<span class="badge bg-success">'.e(__('Active')).'</span>' : '<span class="badge bg-secondary">'.e(__('Inactive')).'</span>' !!}</td>
                     <td class="text-end text-nowrap">
                         @can('users.edit')<a href="{{ route('settings.users.edit', $u) }}" class="me-2"><i class="fas fa-edit"></i></a>@endcan

@@ -35,9 +35,13 @@ class InvoiceService
         private FbrService $fbr,
     ) {}
 
+    /** Set when a credit limit was overridden while saving; reported after the save commits. */
+    private ?array $creditOverride = null;
+
     public function save(string $type, array $data, ?Invoice $invoice = null): Invoice
     {
         abort_unless(array_key_exists($type, Invoice::TYPES), 404);
+        $this->creditOverride = null;
         if ($invoice) {
             $this->guardFiscalised($invoice, 'edited');
         }
@@ -59,6 +63,8 @@ class InvoiceService
             $this->guardReturnSource($type, $data['return_of_id'] ?? null, $party);
             $lines = $this->buildLines($data['items'], $type, $data['return_of_id'] ?? null, $invoice);
             $this->guardLinks($type, $party, $lines);
+            // Selling at the set price unless the user may change it (sales.change_price).
+            $priceChanges = in_array($type, ['sale', 'sale_return'], true) ? app(PriceGuard::class)->check($party, $lines, $data) : [];
             $totals = $this->withTaxesAndFees($type, $party, $this->totals($lines, $data), $data);
 
             // Payments: a list of [account_id, amount] (POS split tender) or a single amount + account.
@@ -89,6 +95,9 @@ class InvoiceService
                 'paid_amount' => 0,
             ] + $totals);
             $invoice->save();
+            if ($priceChanges) {
+                Audit::event('price_override', $invoice, ['lines' => $priceChanges]);
+            }
 
             $saved = $invoice->items()->createMany($lines->map(fn ($l) => collect($l)->except(['product', 'variant', 'net', 'order_id', 'delivery', 'delivery_cost'])->all())->all());
             $lines = $lines->values()->map(fn ($l, $i) => $l + ['model' => $saved[$i]]);
@@ -120,6 +129,15 @@ class InvoiceService
 
         // Report to FBR after the sale is committed; a failure is retried later and never blocks the bill.
         $this->fbr->queue($saved);
+
+        if ($this->creditOverride) {
+            [$party, $limit, $after] = $this->creditOverride;
+            try {
+                app(Alerts::class)->creditLimitOverride($saved, $party, $limit, $after);
+            } catch (\Throwable $e) {
+                report($e);
+            }
+        }
 
         return $saved->fresh(['items.product', 'items.unit', 'party']);
     }
@@ -389,13 +407,18 @@ class InvoiceService
         }
 
         $limit = (float) $party->credit_limit;
-        if ($business->feature('credit_limits') && $limit > 0 && ! auth()->user()?->can('sales.override_credit_limit')) {
-            $current = $party->balance(); // editing: old invoice has already been unposted
+        if ($business->feature('credit_limits') && $limit > 0) {
+            // Whole-business balance, even for a user restricted to one branch. Editing: the old invoice is already unposted.
+            $current = \App\Support\BranchScope::without(fn () => $party->balance());
             if ($current + $onCredit > $limit + 0.004) {
-                throw ValidationException::withMessages(['party_id' => sprintf(
-                    'Credit limit exceeded for %s. Limit %s, current balance %s, this invoice adds %s.',
-                    $party->name, number_format($limit, 2), number_format($current, 2), number_format($onCredit, 2),
-                )]);
+                if (! auth()->user()?->can('sales.override_credit_limit')) {
+                    throw ValidationException::withMessages(['party_id' => sprintf(
+                        'Credit limit exceeded for %s. Limit %s, current balance %s, this invoice adds %s.',
+                        $party->name, number_format($limit, 2), number_format($current, 2), number_format($onCredit, 2),
+                    )]);
+                }
+                // Allowed, but the owner hears about it once the bill is saved.
+                $this->creditOverride = [$party, $limit, round($current + $onCredit, 2)];
             }
         }
     }

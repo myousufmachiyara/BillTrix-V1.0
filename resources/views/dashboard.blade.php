@@ -3,24 +3,35 @@
 @section('content')
 @if (! $stats)
     <x-card><p class="mb-0">{{ __('Welcome,') }} {{ auth()->user()->name }}{{ __('. Use the menu to get started.') }}</p></x-card>
+    @if ($cheques)@include('dashboard._cheques')@endif
 @else
     <div class="row g-3 mb-3">
         @foreach ([
             ['Sales today', $stats['sales_today'], 'primary', 'fa-cash-register'],
-            ['Sales this month', $stats['sales_month'], 'info', 'fa-chart-line'],
-            ['Gross profit (month)', $stats['gross_profit_month'], 'success', 'fa-coins'],
+            ['Sales this month', $stats['sales_month'], 'info', 'fa-chart-line', $stats['sales_prev']],
+            ['Gross profit (month)', $stats['gross_profit_month'], 'success', 'fa-coins', $stats['gross_profit_prev']],
             ['Purchases this month', $stats['purchases_month'], 'secondary', 'fa-truck'],
             ['Cash & bank', $stats['cash'], 'success', 'fa-wallet'],
             ['Receivable', $stats['receivable'], 'warning', 'fa-hand-holding-usd'],
             ['Payable', $stats['payable'], 'danger', 'fa-file-invoice-dollar'],
             ['Stock value', $stats['stock_value'], 'dark', 'fa-boxes'],
-        ] as [$label, $value, $color, $icon])
+        ] as $card)
+            @php
+                [$label, $value, $color, $icon] = $card;
+                $prev = $card[4] ?? null;
+            @endphp
             <div class="col-6 col-lg-3">
                 <div class="card stat-card h-100" style="border-left-color: var(--bs-{{ $color }})">
                     <div class="card-body d-flex justify-content-between align-items-center">
                         <div>
                             <div class="stat-label">{{ __($label) }}</div>
                             <div class="stat-value">{{ money($value, 0) }}</div>
+                            @if ($prev !== null)
+                                @php $chg = abs($prev) >= 0.5 ? round(($value - $prev) / abs($prev) * 100) : null; @endphp
+                                <div class="small {{ $value >= $prev ? 'text-success' : 'text-danger' }}" title="{{ __('Last month, same days') }}: {{ money($prev, 0) }}">
+                                    {{ $value >= $prev ? '▲' : '▼' }} {{ $chg === null ? money(abs($value - $prev), 0) : abs($chg).'%' }} <span class="text-muted">{{ __('vs last month') }}</span>
+                                </div>
+                            @endif
                         </div>
                         <i class="fas {{ $icon }} fa-2x text-{{ $color }} opacity-50"></i>
                     </div>
@@ -28,6 +39,26 @@
             </div>
         @endforeach
     </div>
+
+    @if ($branches)
+        <x-card :body="false">
+            <x-slot:title><i class="fas fa-store me-1"></i> {{ __('Branch-wise') }}</x-slot:title>
+            <div class="table-responsive">
+                <table class="table table-sm mb-0">
+                    <thead class="table-light"><tr><th>{{ __('Branch') }}</th><th class="num">{{ __('Sales today') }}</th><th class="num">{{ __('Sales this month') }}</th><th class="num">{{ __('Gross profit (month)') }}</th><th></th></tr></thead>
+                    <tbody>
+                    @foreach ($branches as $br)
+                        <tr><td>{{ $br->name }}</td><td class="num">{{ money($br->today) }}</td><td class="num">{{ money($br->month) }}</td><td class="num">{{ money($br->profit) }}</td>
+                            <td class="text-end"><a href="{{ route('dashboard', ['view_branch' => $br->id]) }}" class="small">{{ __('View') }}</a></td></tr>
+                    @endforeach
+                    </tbody>
+                    <tfoot class="table-light"><tr><th>{{ __('Total') }}</th><th class="num">{{ money($branches->sum('today')) }}</th><th class="num">{{ money($branches->sum('month')) }}</th><th class="num">{{ money($branches->sum('profit')) }}</th><th></th></tr></tfoot>
+                </table>
+            </div>
+        </x-card>
+    @endif
+
+    @if ($cheques)@include('dashboard._cheques')@endif
 
     <div class="row">
         <div class="col-lg-8">

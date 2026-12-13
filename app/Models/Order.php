@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Models\Concerns\Auditable;
+use App\Models\Concerns\BelongsToBranch;
 use App\Models\Concerns\BelongsToBusiness;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -10,7 +11,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Order extends Model
 {
-    use Auditable, BelongsToBusiness;
+    use Auditable, BelongsToBranch, BelongsToBusiness;
 
     public const TYPES = ['quotation' => 'Quotation', 'sale_order' => 'Sales Order', 'purchase_order' => 'Purchase Order'];
 

@@ -40,6 +40,12 @@ class VoucherController extends Controller
     public function store(Request $request, string $voucherType): RedirectResponse
     {
         $this->allow('vouchers.create');
+
+        // "Pay by: Cheque (post-dated)" records a cheque instead of posting now; it posts when it clears.
+        if ($request->input('pay_by') === 'cheque' && in_array($voucherType, ['receipt', 'payment'], true) && \App\Support\Tenant::business()->feature('pdc')) {
+            return $this->storeCheque($request, $voucherType);
+        }
+
         $entry = $this->vouchers->save($voucherType, $this->validated($request, $voucherType));
 
         return $request->boolean('save_new')
@@ -87,6 +93,34 @@ class VoucherController extends Controller
         $this->vouchers->delete($entry);
 
         return $this->done(__('Voucher :n deleted.', ['n' => $entry->number]), 'vouchers.index', $voucherType);
+    }
+
+    private function storeCheque(Request $request, string $type): RedirectResponse
+    {
+        $this->allow('cheques.create');
+        $data = $request->validate([
+            'party_id' => ['required', $this->owned('parties')],
+            'cash_account_id' => ['nullable', $this->owned('accounts')],
+            'branch_id' => ['nullable', $this->owned('branches')],
+            'amount' => ['required', 'numeric', 'gt:0'],
+            'cheque_no' => ['required', 'string', 'max:40'],
+            'cheque_date' => ['required', 'date'],
+            'bank_name' => ['required', 'string', 'max:100'],
+            'narration' => ['nullable', 'string', 'max:500'],
+            'allocations' => ['array'],
+            'allocations.*.invoice_id' => ['required', $this->owned('invoices')],
+            'allocations.*.amount' => ['nullable', 'numeric', 'min:0'],
+        ], ['party_id.required' => __('Choose the customer or supplier the cheque is from or to.')]);
+
+        $bank = ! empty($data['cash_account_id']) ? Account::whereKey($data['cash_account_id'])->where('subtype', 'bank')->value('id') : null;
+        $cheque = app(\App\Services\ChequeService::class)->save([
+            'direction' => $type === 'receipt' ? 'received' : 'issued',
+            'party_id' => $data['party_id'], 'branch_id' => $data['branch_id'] ?? null, 'bank_account_id' => $bank,
+            'bank_name' => $data['bank_name'], 'cheque_no' => $data['cheque_no'], 'cheque_date' => $data['cheque_date'], 'amount' => $data['amount'],
+            'remarks' => $data['narration'] ?? null, 'allocations' => $data['allocations'] ?? [],
+        ]);
+
+        return $this->done(__('Cheque :n recorded. It posts to the accounts when it clears.', ['n' => $cheque->cheque_no]), 'cheques.show', $cheque);
     }
 
     private function formData(string $type, JournalEntry $entry): array

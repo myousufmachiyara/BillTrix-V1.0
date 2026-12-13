@@ -44,7 +44,7 @@ class DemoResetTest extends TestCase
         // The visitor gets in through the form, the owner through the normal login.
         auth()->logout();   // the seeder signs its owner in while it posts transactions
         Tenant::forget();
-        $this->post('/demo/start', ['name' => 'Ali', 'phone' => '03211112223'])->assertRedirect(route('dashboard'));
+        $this->post('/demo/start', ['name' => 'Ali Raza', 'phone' => '03211112223', 'business_name' => 'Ali Hardware', 'city' => 'Lahore', 'business_type' => 'Other'])->assertRedirect(route('dashboard'));
         $this->assertAuthenticatedAs($visitor);
         auth()->logout();
         $this->flushSession();

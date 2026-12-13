@@ -45,6 +45,13 @@ Route::middleware(['auth', 'tenant'])->group(function () {
 
     Route::get('/', [DashboardController::class, 'index'])->name('dashboard');
 
+    // Notifications (the bell) and phone push
+    Route::get('notifications', [\App\Http\Controllers\NotificationController::class, 'index'])->name('notifications.index');
+    Route::get('notifications/{id}/open', [\App\Http\Controllers\NotificationController::class, 'open'])->name('notifications.open');
+    Route::post('notifications/read-all', [\App\Http\Controllers\NotificationController::class, 'readAll'])->name('notifications.read-all');
+    Route::post('push-subscriptions', [\App\Http\Controllers\NotificationController::class, 'subscribe'])->name('push.subscribe')->middleware('throttle:20,1');
+    Route::delete('push-subscriptions', [\App\Http\Controllers\NotificationController::class, 'unsubscribe'])->name('push.unsubscribe');
+
     Route::middleware('can:manage-leads')->group(function () {
         Route::get('demo-leads', [DemoLeadController::class, 'index'])->name('demo-leads.index');
         Route::get('demo-leads/export', [DemoLeadController::class, 'export'])->name('demo-leads.export');
@@ -64,6 +71,10 @@ Route::middleware(['auth', 'tenant'])->group(function () {
         Route::get('audit', [\App\Http\Controllers\Settings\AuditController::class, 'index'])->name('audit');
         Route::get('backup', [\App\Http\Controllers\Settings\BackupController::class, 'index'])->name('backup');
         Route::get('backup/download', [\App\Http\Controllers\Settings\BackupController::class, 'download'])->name('backup.download');
+        Route::post('backup/restore', [\App\Http\Controllers\Settings\BackupController::class, 'upload'])->name('backup.upload')->middleware('throttle:10,1');
+        Route::get('backup/restore/{token}', [\App\Http\Controllers\Settings\BackupController::class, 'confirm'])->name('backup.restore');
+        Route::post('backup/restore/{token}', [\App\Http\Controllers\Settings\BackupController::class, 'restore'])->middleware('throttle:5,1');
+        Route::get('backup/points/{name}', [\App\Http\Controllers\Settings\BackupController::class, 'point'])->name('backup.point');
     });
 
     // Spreadsheet import
@@ -98,6 +109,13 @@ Route::middleware(['auth', 'tenant'])->group(function () {
             Route::put('{entry}', 'update')->name('update');
             Route::delete('{entry}', 'destroy')->name('destroy');
         });
+
+    // Post-dated cheques
+    Route::middleware('feature:pdc')->group(function () {
+        Route::post('cheques/{cheque}/{action}', [\App\Http\Controllers\Accounting\ChequeController::class, 'action'])
+            ->whereIn('action', ['deposit', 'clear', 'bounce', 'cancel', 'return'])->name('cheques.action');
+        Route::resource('cheques', \App\Http\Controllers\Accounting\ChequeController::class);
+    });
 
     // Inventory
     Route::get('products/lookup', [ProductController::class, 'lookup'])->name('products.lookup');
@@ -182,5 +200,6 @@ Route::middleware(['auth', 'tenant'])->group(function () {
         Route::get('product-sales', 'productSales')->name('product-sales');
         Route::get('withholding', 'withholding')->name('withholding');
         Route::get('expiry', 'expiry')->name('expiry');
+        Route::get('pdc-register', 'pdcRegister')->name('pdc-register')->middleware('feature:pdc');
     });
 });

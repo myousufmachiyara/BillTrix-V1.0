@@ -88,8 +88,8 @@
                 <div class="ctrl">
                     <div class="qty"><button class="btn btn-outline-secondary" data-dec>−</button><input type="number" step="any" min="0" class="form-control" data-qty value="${l.qty}"><button class="btn btn-outline-secondary" data-inc>+</button></div>
                     ${units}
-                    <span class="small text-muted">@</span><input type="number" step="any" min="0" class="form-control" style="width:90px" data-price value="${l.price}">
-                    <input type="number" step="any" min="0" max="100" class="form-control" style="width:62px" data-disc value="${l.disc || ''}" placeholder="${t('% off')}" title="Line discount %">
+                    <span class="small text-muted">@</span><input type="number" step="any" min="0" class="form-control" style="width:90px" data-price value="${l.price}" ${P.lockPrice ? 'readonly tabindex="-1"' : ''}>
+                    ${P.lockPrice ? '' : `<input type="number" step="any" min="0" max="100" class="form-control" style="width:62px" data-disc value="${l.disc || ''}" placeholder="${t('% off')}" title="Line discount %">`}
                     <button class="btn btn-link text-danger p-0 ms-auto" data-del title="${t('Remove')}"><i class="fas fa-times"></i></button>
                 </div>
                 ${below ? `<div class="msg">${t('Below cost')} (${BT.money(l.avg_cost * factor)})</div>` : ''}${short ? `<div class="msg">${t('Only')} ${BT.qty(l.stock)} ${t('in stock')}</div>` : ''}
@@ -132,6 +132,8 @@
         });
 
     $('#disc').on('input', render);
+    // Users without "change price" sell at the set price: no line price edits, no discounts (the server checks too).
+    if (P.lockPrice) { $('#disc').val(0).prop('readonly', true); $('#disc-pct').prop('disabled', true); }
     $('#disc-pct').on('click', function () { discMode = discMode === 'amt' ? 'pct' : 'amt'; $(this).toggleClass('active btn-secondary text-white', discMode === 'pct'); render(); });
 
     // ── offline: local catalog, bill queue, sync ──────────────────────────

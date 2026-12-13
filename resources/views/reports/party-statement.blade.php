@@ -20,6 +20,18 @@
         @endforeach
     </div>
     @include('reports._ledger-table')
+    @if ($chequesInHand->isNotEmpty())
+        {{-- Memo only: open post-dated cheques are not in the balance until they clear. --}}
+        <div class="border rounded p-2 mb-3 small">
+            @foreach ($chequesInHand->groupBy('direction') as $dir => $list)
+                <div class="d-flex justify-content-between fw-semibold"><span>{{ $dir === 'received' ? __('Cheques in hand (not yet cleared)') : __('Cheques issued (not yet cleared)') }}</span><span>{{ money($list->sum('amount')) }}</span></div>
+                @foreach ($list as $c)
+                    <div class="d-flex justify-content-between text-muted"><span>{{ $c->cheque_date->format('d-m-Y') }} · {{ $c->bank_name }} #{{ $c->cheque_no }}</span><span>{{ money($c->amount) }}</span></div>
+                @endforeach
+            @endforeach
+            <div class="text-muted mt-1">{{ __('Memo only: these are not included in the balance above until they clear.') }}</div>
+        </div>
+    @endif
     <p class="small text-muted">Dr balance = amount owed to {{ $business->name }}; Cr balance = amount owed by {{ $business->name }}.</p>
 @else
     <x-card><p class="text-muted mb-0">{{ __('Choose a customer or supplier.') }}</p></x-card>

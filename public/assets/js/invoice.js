@@ -51,8 +51,8 @@
                 </td>
                 <td ${cfg.multiUnit || (l.units || []).length > 1 ? '' : 'class="d-none"'}><select class="form-select form-select-sm" data-f="unit_id" ${lockQty || l.order_item_id ? 'disabled' : ''}>${units}</select></td>
                 <td><input type="number" step="any" min="0" class="form-control form-control-sm text-end" data-f="quantity" value="${l.quantity ?? 1}" ${l.max_quantity ? `max="${l.max_quantity}"` : ''} ${l.lock ? 'readonly' : ''}>${max}</td>
-                <td><input type="number" step="any" min="0" class="form-control form-control-sm text-end" data-f="price" value="${BT.round(l.price ?? 0, 4)}" ${fromOriginal ? 'readonly' : ''}></td>
-                <td><input type="number" step="any" min="0" max="100" class="form-control form-control-sm text-end" data-f="discount_percent" value="${l.discount_percent || 0}" ${fromOriginal ? 'readonly' : ''}></td>
+                <td><input type="number" step="any" min="0" class="form-control form-control-sm text-end" data-f="price" value="${BT.round(l.price ?? 0, 4)}" ${fromOriginal || cfg.lockPrice ? 'readonly tabindex="-1"' : ''}></td>
+                <td><input type="number" step="any" min="0" max="100" class="form-control form-control-sm text-end" data-f="discount_percent" value="${l.discount_percent || 0}" ${fromOriginal || cfg.lockPrice ? 'readonly tabindex="-1"' : ''}></td>
                 <td ${cfg.tax ? '' : 'class="d-none"'}><input type="number" step="any" min="0" max="100" class="form-control form-control-sm text-end" data-f="tax_rate" value="${l.tax_rate || 0}" ${fromOriginal ? 'readonly' : ''}></td>
                 <td class="num col-amount" data-amount>0.00</td>
                 <td class="text-center">${fromOriginal || l.lock ? '' : '<button type="button" class="btn btn-link text-danger p-0" data-remove title="' + t('Remove') + '"><i class="fas fa-times"></i></button>'}</td>
@@ -235,6 +235,9 @@
             });
             if (i === 0) { e.preventDefault(); alert(t('Add at least one item.')); return false; }
         });
+
+        // Sell at the set price: users without "change price" can't edit prices or give discounts (the server checks too).
+        if (cfg.lockPrice) $form.find('[name=discount]').val(0).prop('readonly', true);
 
         // Initial rows
         (cfg.lines || []).forEach((l) => $tbody.append(rowHtml(l)));

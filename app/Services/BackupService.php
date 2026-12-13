@@ -17,7 +17,7 @@ use ZipArchive;
 class BackupService
 {
     /** Child tables that hang off a business-owned parent: table => [foreign key, parent table]. */
-    private const CHILDREN = [
+    public const CHILDREN = [
         'payment_allocations' => ['journal_entry_id', 'journal_entries'],
         'product_units' => ['product_id', 'products'],
         'product_prices' => ['product_id', 'products'],
@@ -136,6 +136,14 @@ class BackupService
             $zip->addFromString("data/{$table}.json", json_encode($rows, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
         }
 
+        $zip->addFromString('manifest.json', json_encode([
+            'app' => 'BillTrix',
+            'business_id' => $businessId,
+            'business_name' => Tenant::business()->name,
+            'created_at' => now()->toIso8601String(),
+            'schema' => self::schemaVersion(),
+            'counts' => $counts,
+        ], JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
         $zip->addFromString('README.txt', implode("\n", [
             'BillTrix data export',
             'Business #'.$businessId.' — '.Tenant::business()->name,
@@ -150,13 +158,19 @@ class BackupService
         return $file;
     }
 
+    /** The database schema this copy of BillTrix runs on: its latest migration. */
+    public static function schemaVersion(): string
+    {
+        return (string) DB::table('migrations')->max('migration');
+    }
+
     /** Ordered so parents come before their child tables. */
-    private function tables(): array
+    public function tables(): array
     {
         $order = ['businesses', 'branches', 'warehouses', 'users', 'document_sequences', 'tax_rates', 'price_levels', 'accounts', 'parties', 'party_prices',
             'units', 'categories', 'attributes', 'attribute_values', 'products', 'product_variants', 'attribute_value_product_variant', 'product_units', 'product_prices', 'batches', 'batch_stocks', 'stock_balances', 'stock_movements',
             'invoices', 'invoice_items', 'orders', 'order_items', 'deliveries', 'delivery_items', 'journal_entries', 'journal_lines', 'payment_allocations',
-            'stock_adjustments', 'stock_adjustment_items', 'stock_transfers', 'stock_transfer_items', 'cash_sessions', 'audit_logs'];
+            'stock_adjustments', 'stock_adjustment_items', 'stock_transfers', 'stock_transfer_items', 'cash_sessions', 'cheques', 'cheque_events', 'audit_logs'];
 
         return array_values(array_filter($order, fn ($t) => Schema::hasTable($t)));
     }

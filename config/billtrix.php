@@ -61,6 +61,7 @@ return [
         'fbr_sale_type' => 'Goods at standard rate (default)',
         'batches' => false,
         'variants' => false,         // product variations: size, colour, … with stock per variation
+        'pdc' => false,              // post-dated cheques received and issued
         'expiry_alert_days' => 60,
         'quotation_terms' => "Prices valid for 7 days.\nDelivery within 3 working days of confirmation.",
     ],
@@ -87,12 +88,19 @@ return [
         'statuses' => ['new' => 'New', 'contacted' => 'Contacted', 'interested' => 'Interested', 'converted' => 'Converted', 'not_interested' => 'Not interested'],
     ],
 
+    // Web Push to the installed app on phones. Make keys with `php artisan billtrix:vapid`.
+    'push' => [
+        'public_key' => env('BILLTRIX_VAPID_PUBLIC_KEY'),
+        'private_key' => env('BILLTRIX_VAPID_PRIVATE_KEY'),
+        'subject' => env('BILLTRIX_VAPID_SUBJECT', 'mailto:support@billtrix.com'),
+    ],
+
     'presets' => [
         'retail' => ['pos' => true, 'pos_shifts' => true, 'invoice_layout' => 'thermal', 'credit_limits' => false],
         'wholesale' => ['pos' => false, 'multi_unit' => true, 'price_levels' => true, 'credit_limits' => true, 'multi_warehouse' => true,
-            'quotations' => true, 'sales_orders' => true, 'purchase_orders' => true, 'delivery_challans' => true, 'customer_prices' => true],
+            'quotations' => true, 'sales_orders' => true, 'purchase_orders' => true, 'delivery_challans' => true, 'customer_prices' => true, 'pdc' => true],
         'trading' => ['pos' => false, 'multi_unit' => true, 'credit_limits' => true, 'quotations' => true, 'sales_orders' => true,
-            'purchase_orders' => true, 'customer_prices' => true],
+            'purchase_orders' => true, 'customer_prices' => true, 'pdc' => true],
     ],
 
     // Document number prefixes.
@@ -204,9 +212,10 @@ return [
         'accounts' => ['view', 'create', 'edit', 'delete'],
         'parties' => ['view', 'create', 'edit', 'delete'],
         'vouchers' => ['view', 'create', 'edit', 'delete'],
+        'cheques' => ['view', 'create', 'edit', 'clear', 'delete'],
         'products' => ['view', 'create', 'edit', 'delete', 'labels'],
         'stock' => ['view', 'adjust', 'transfer'],
-        'sales' => ['view', 'create', 'edit', 'delete', 'override_credit_limit', 'below_cost'],
+        'sales' => ['view', 'create', 'edit', 'delete', 'override_credit_limit', 'below_cost', 'change_price'],
         'sale_returns' => ['view', 'create', 'delete'],
         'purchases' => ['view', 'create', 'edit', 'delete'],
         'purchase_returns' => ['view', 'create', 'delete'],
@@ -221,15 +230,15 @@ return [
         'api' => ['use'],
         'fbr' => ['manage'],
         'audit' => ['view'],
-        'backups' => ['download'],
+        'backups' => ['download', 'restore'],
     ],
 
     'roles' => [
         'Owner' => '*',
-        'Manager' => ['dashboard.*', 'parties.*', 'vouchers.*', 'products.*', 'stock.*', 'sales.*', 'sale_returns.*', 'purchases.*', 'purchase_returns.*', 'pos.*', 'reports.*', 'accounts.view',
+        'Manager' => ['dashboard.*', 'parties.*', 'vouchers.*', 'cheques.*', 'products.*', 'stock.*', 'sales.*', 'sale_returns.*', 'purchases.*', 'purchase_returns.*', 'pos.*', 'reports.*', 'accounts.view',
             'cash_sessions.*', 'quotations.*', 'sales_orders.*', 'purchase_orders.*', 'deliveries.*', 'imports.*', 'api.use', 'fbr.manage'],
-        'Accountant' => ['dashboard.view', 'accounts.*', 'parties.*', 'vouchers.*', 'reports.*', 'sales.view', 'purchases.view', 'products.view', 'stock.view', 'cash_sessions.view', 'imports.parties', 'fbr.manage'],
-        'Cashier' => ['pos.use', 'sales.view', 'sales.create', 'sale_returns.view', 'sale_returns.create', 'parties.view', 'parties.create', 'products.view', 'quotations.view', 'quotations.create', 'api.use'],
+        'Accountant' => ['dashboard.view', 'accounts.*', 'parties.*', 'vouchers.*', 'cheques.*', 'reports.*', 'sales.view', 'purchases.view', 'products.view', 'stock.view', 'cash_sessions.view', 'imports.parties', 'fbr.manage'],
+        'Cashier' => ['pos.use', 'sales.view', 'sales.create', 'sale_returns.view', 'sale_returns.create', 'parties.view', 'parties.create', 'products.view', 'quotations.view', 'quotations.create', 'cheques.view', 'cheques.create', 'api.use'],
         'Storekeeper' => ['products.view', 'products.labels', 'stock.*', 'purchases.view', 'reports.inventory', 'deliveries.*', 'sales_orders.view', 'purchase_orders.view'],
     ],
 ];

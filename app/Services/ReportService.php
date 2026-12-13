@@ -80,6 +80,51 @@ class ReportService
         ];
     }
 
+    /**
+     * The period to compare a P&L with: the previous period of the same length (whole months move by
+     * whole months), the same period last year, or a custom range. Returns [from, to] or null.
+     */
+    public static function comparisonRange(string $from, string $to, ?string $mode, ?string $customFrom = null, ?string $customTo = null): ?array
+    {
+        $f = \Illuminate\Support\Carbon::parse($from)->startOfDay();
+        $t = \Illuminate\Support\Carbon::parse($to)->startOfDay();
+
+        return match ($mode) {
+            'previous' => $f->isSameDay($f->copy()->startOfMonth()) && $t->isSameDay($t->copy()->endOfMonth()->startOfDay())
+                ? [$f->copy()->subMonthsNoOverflow(max((int) round($f->diffInMonths($t->copy()->addDay())), 1))->toDateString(), $f->copy()->subDay()->toDateString()]
+                : [$f->copy()->subDays((int) $f->diffInDays($t) + 1)->toDateString(), $f->copy()->subDay()->toDateString()],
+            'last_year' => [$f->copy()->subYearNoOverflow()->toDateString(), $t->copy()->subYearNoOverflow()->toDateString()],
+            'custom' => $customFrom && $customTo ? [min($customFrom, $customTo), max($customFrom, $customTo)] : null,
+            default => null,
+        };
+    }
+
+    /** Two P&Ls side by side, account by account, with the difference in rupees and percent. */
+    public function profitLossCompare(string $from, string $to, string $cFrom, string $cTo): array
+    {
+        $a = $this->profitLoss($from, $to);
+        $b = $this->profitLoss($cFrom, $cTo);
+        $diff = fn (float $x, float $y) => ['current' => $x, 'compare' => $y, 'diff' => round($x - $y, 2), 'pct' => abs($y) >= 0.005 ? round(($x - $y) / abs($y) * 100, 1) : null];
+
+        $merge = function (string $section) use ($a, $b, $diff) {
+            $rows = collect();
+            foreach ([$a[$section], $b[$section]] as $i => $list) {
+                foreach ($list as $r) {
+                    $row = $rows->get($r->account->id) ?? (object) ['account' => $r->account, 'current' => 0.0, 'compare' => 0.0];
+                    $row->{$i === 0 ? 'current' : 'compare'} = (float) $r->amount;
+                    $rows->put($r->account->id, $row);
+                }
+            }
+
+            return $rows->sortBy(fn ($r) => $r->account->code)->map(fn ($r) => (object) (['account' => $r->account] + $diff($r->current, $r->compare)))->values();
+        };
+
+        return [
+            'income' => $merge('income'), 'cogs' => $merge('cogs'), 'expenses' => $merge('expenses'),
+            'totals' => collect(['revenue', 'cogs_total', 'gross', 'expense_total', 'net'])->mapWithKeys(fn ($k) => [$k => (object) $diff((float) $a[$k], (float) $b[$k])]),
+        ];
+    }
+
     public function balanceSheet(string $asOf): array
     {
         $totals = $this->accountTotals(null, $asOf);
@@ -269,6 +314,61 @@ class ReportService
             ->take($limit)->values();
     }
 
+    /**
+     * Post-dated cheques for the dashboard:
+     *  - due this week: open cheques dated up to 6 days ahead (overdue ones included), received and issued;
+     *  - balance needed: issued cheques due in 7 and 30 days per bank account, next to its balance.
+     */
+    public function chequeWidgets(): array
+    {
+        $weekEnd = now()->addDays(6)->toDateString();
+        $due = \App\Models\Cheque::open()->with('party:id,name')->whereDate('cheque_date', '<=', $weekEnd)->orderBy('cheque_date')->get();
+
+        $issued = \App\Models\Cheque::open()->where('direction', 'issued')->whereDate('cheque_date', '<=', now()->addDays(30)->toDateString())->get();
+        $balances = JournalLine::whereIn('account_id', $issued->pluck('bank_account_id')->filter()->unique())
+            ->selectRaw('account_id, COALESCE(SUM(debit) - SUM(credit), 0) as b')->groupBy('account_id')->pluck('b', 'account_id');
+        $names = Account::whereIn('id', $issued->pluck('bank_account_id')->filter())->pluck('name', 'id');
+        $in7 = now()->addDays(7)->toDateString();
+
+        $needs = $issued->groupBy(fn ($c) => (int) $c->bank_account_id)->map(function ($rows, $accountId) use ($balances, $names, $in7) {
+            $balance = $accountId ? round((float) ($balances[$accountId] ?? 0), 2) : null;
+            $due7 = round($rows->filter(fn ($c) => $c->cheque_date->toDateString() <= $in7)->sum('amount'), 2);
+            $due30 = round($rows->sum('amount'), 2);
+
+            return (object) ['account_id' => $accountId ?: null, 'name' => $names[$accountId] ?? __('Bank not chosen'), 'balance' => $balance,
+                'due7' => $due7, 'due30' => $due30, 'short7' => $balance !== null && $due7 > $balance + 0.004, 'short30' => $balance !== null && $due30 > $balance + 0.004];
+        })->sortBy('name')->values();
+
+        return [
+            'week_end' => $weekEnd,
+            'received' => $due->where('direction', 'received')->values(),
+            'issued' => $due->where('direction', 'issued')->values(),
+            'needs' => $needs,
+        ];
+    }
+
+    /** Sales and gross profit per branch (all branches, whatever the page is filtered to). */
+    public function branchSummary(): Collection
+    {
+        $today = now()->toDateString();
+        $monthStart = now()->startOfMonth()->toDateString();
+        $signed = fn (string $expr) => "SUM(CASE WHEN type='sale' THEN {$expr} ELSE -({$expr}) END)";
+
+        $rows = \App\Support\BranchScope::without(fn () => Invoice::whereIn('type', ['sale', 'sale_return'])->whereDate('date', '>=', $monthStart)->whereDate('date', '<=', $today)
+            ->selectRaw('branch_id, '.$signed('total').' as month, '.$signed('total - tax_total - wht_amount - service_fee - cost_total').' as profit')
+            ->groupBy('branch_id')->get()->keyBy('branch_id'));
+        $todays = \App\Support\BranchScope::without(fn () => Invoice::whereIn('type', ['sale', 'sale_return'])->whereDate('date', $today)
+            ->selectRaw('branch_id, '.$signed('total').' as t')->groupBy('branch_id')->pluck('t', 'branch_id'));
+
+        return \App\Models\Branch::withoutGlobalScope('branch')->where('is_active', true)->orderBy('name')->get(['id', 'name'])
+            ->map(fn ($b) => (object) [
+                'id' => $b->id, 'name' => $b->name,
+                'today' => round((float) ($todays[$b->id] ?? 0), 2),
+                'month' => round((float) ($rows[$b->id]->month ?? 0), 2),
+                'profit' => round((float) ($rows[$b->id]->profit ?? 0), 2),
+            ]);
+    }
+
     /** Headline numbers for the dashboard. */
     public function dashboard(): array
     {
@@ -287,14 +387,21 @@ class ReportService
 
         $days = collect(range(29, 0))->mapWithKeys(fn ($i) => [now()->subDays($i)->toDateString() => 0.0])->merge($trend);
 
-        $monthProfit = Invoice::whereIn('type', ['sale', 'sale_return'])->whereDate('date', '>=', $monthStart)->whereDate('date', '<=', $today)
+        $profit = fn (string $from, string $to) => (float) Invoice::whereIn('type', ['sale', 'sale_return'])->whereDate('date', '>=', $from)->whereDate('date', '<=', $to)
             ->selectRaw("SUM(CASE WHEN type='sale' THEN (total - tax_total - wht_amount - service_fee - cost_total) ELSE -(total - tax_total - wht_amount - service_fee - cost_total) END) as p")->value('p');
+        $monthProfit = $profit($monthStart, $today);
+        // Last month over the same days (1st to today's date), so a half month isn't compared with a whole one.
+        $prevStart = now()->subMonthNoOverflow()->startOfMonth();
+        $prevEnd = $prevStart->copy()->addDays(now()->day - 1)->min($prevStart->copy()->endOfMonth())->toDateString();
+        $prevStart = $prevStart->toDateString();
 
         return [
             'sales_today' => $sum('sale', $today, $today) - $sum('sale_return', $today, $today),
             'sales_month' => $sum('sale', $monthStart, $today) - $sum('sale_return', $monthStart, $today),
             'purchases_month' => $sum('purchase', $monthStart, $today) - $sum('purchase_return', $monthStart, $today),
             'gross_profit_month' => round((float) $monthProfit, 2),
+            'sales_prev' => $sum('sale', $prevStart, $prevEnd) - $sum('sale_return', $prevStart, $prevEnd),
+            'gross_profit_prev' => round($profit($prevStart, $prevEnd), 2),
             'cash' => (float) JournalLine::whereIn('account_id', $cashIds)->selectRaw('COALESCE(SUM(debit) - SUM(credit),0) as b')->value('b'),
             'receivable' => $bal('receivable'),
             'payable' => -$bal('payable'),

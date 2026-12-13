@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Models\Concerns\Auditable;
+use App\Models\Concerns\BelongsToBranch;
 use App\Models\Concerns\BelongsToBusiness;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -11,7 +12,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class CashSession extends Model
 {
-    use Auditable, BelongsToBusiness;
+    use Auditable, BelongsToBranch, BelongsToBusiness;
 
     /** Pakistani rupee notes and coins for the closing count. */
     public const DENOMINATIONS = [5000, 1000, 500, 100, 50, 20, 10, 5, 2, 1];

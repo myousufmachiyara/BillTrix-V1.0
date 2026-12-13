@@ -31,6 +31,8 @@ class OrderService
             $warehouse = Warehouse::findOrFail($data['warehouse_id']);
             $lines = $this->calculateLines($data['items']);
             $totals = $this->totals($lines, $data);
+            $priceChanges = in_array($type, ['quotation', 'sale_order'], true)
+                ? app(PriceGuard::class)->check($party, $lines, $data, ! empty($data['quotation_id']) ? (int) $data['quotation_id'] : null) : [];
 
             if ($order) {
                 $this->guardEditable($order, $lines);
@@ -49,6 +51,9 @@ class OrderService
                 'terms' => $data['terms'] ?? null,
             ] + collect($totals)->except('round_off')->all());
             $order->save();
+            if ($priceChanges) {
+                \App\Support\Audit::event('price_override', $order, ['lines' => $priceChanges]);
+            }
 
             // Keep existing line ids where possible so delivered/invoiced links survive edits.
             $keep = [];

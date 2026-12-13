@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Models\Concerns\Auditable;
+use App\Models\Concerns\BelongsToBranch;
 use App\Models\Concerns\BelongsToBusiness;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -10,7 +11,10 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class StockTransfer extends Model
 {
-    use Auditable, BelongsToBusiness;
+    use Auditable, BelongsToBranch, BelongsToBusiness;
+
+    /** How this model belongs to a branch (see BelongsToBranch). */
+    protected static string $branchVia = 'transfer';
 
     protected $fillable = ['from_warehouse_id', 'to_warehouse_id', 'number', 'date', 'notes', 'created_by'];
 

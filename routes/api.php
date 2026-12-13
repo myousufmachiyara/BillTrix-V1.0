@@ -35,5 +35,7 @@ Route::prefix('v1')->group(function () {
         Route::post('orders', [DocumentController::class, 'storeOrder']);
         Route::get('orders/{order}', [DocumentController::class, 'order']);
         Route::post('receipts', [DocumentController::class, 'storeReceipt']);
+        Route::get('cheques', [\App\Http\Controllers\Api\V1\ChequeController::class, 'index']);
+        Route::post('cheques', [\App\Http\Controllers\Api\V1\ChequeController::class, 'store']);
     });
 });

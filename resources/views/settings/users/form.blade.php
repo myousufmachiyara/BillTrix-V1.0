@@ -12,6 +12,8 @@
         <x-select name="locale" label="Language" :options="['en' => 'English', 'ur' => 'اردو (Urdu)']" :value="$user->locale ?? 'en'" />
         <x-select name="role" label="Role" :options="$roles->combine($roles)" :value="$user->roles->first()?->name" required />
         <x-select name="branch_id" label="Branch" :options="$branches" :value="$user->branch_id" required />
+        <x-check name="restrict_to_branch" label="Restrict to own branch" help="Sees and works in this branch only: its bills, orders, deliveries, cash sessions, stock and reports, on screen and in the mobile app."
+            :checked="$user->exists ? $user->restrict_to_branch : in_array(old('role', $user->roles->first()?->name), ['Cashier', 'Storekeeper'], true)" col="col-12" />
         <x-check name="is_active" label="Active (can sign in)" :checked="$user->is_active" />
         <x-input name="password" label="{{ $user->exists ? __('New password (leave blank to keep)') : __('Password') }}" type="password" :required="! $user->exists" autocomplete="new-password" />
         <x-input name="password_confirmation" label="Confirm password" type="password" autocomplete="new-password" />
@@ -34,3 +36,13 @@
 @endif
 </div></div>
 @endsection
+@unless ($user->exists)
+@push('scripts')
+<script>
+    // On by default for counter and store staff.
+    document.querySelector('[name=role]')?.addEventListener('change', function () {
+        document.querySelector('input[type=checkbox][name=restrict_to_branch]').checked = ['Cashier', 'Storekeeper'].includes(this.value);
+    });
+</script>
+@endpush
+@endunless

@@ -16,7 +16,7 @@ class User extends Authenticatable
 
     protected $attributes = ['is_active' => true];
 
-    protected $fillable = ['business_id', 'branch_id', 'name', 'email', 'username', 'phone', 'locale', 'password', 'is_active', 'last_login_at'];
+    protected $fillable = ['business_id', 'branch_id', 'restrict_to_branch', 'name', 'email', 'username', 'phone', 'locale', 'password', 'is_active', 'last_login_at'];
 
     protected $hidden = ['password', 'remember_token'];
 
@@ -27,6 +27,7 @@ class User extends Authenticatable
             'last_login_at' => 'datetime',
             'password' => 'hashed',
             'is_active' => 'boolean',
+            'restrict_to_branch' => 'boolean',
         ];
     }
 

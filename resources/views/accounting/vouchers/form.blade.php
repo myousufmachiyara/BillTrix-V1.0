@@ -21,6 +21,26 @@
                     <x-input name="reference" label="Reference / cheque no." :value="$entry->reference" col="col-md-3" />
                 </div>
 
+                @if (($type === 'receipt' || $type === 'payment') && ! $editing && $business?->feature('pdc') && auth()->user()->can('cheques.create'))
+                    @php $payBy = old('pay_by', request('pay_by', 'now')); @endphp
+                    <div class="mb-3">
+                        <span class="form-label d-block">{{ __('Pay by') }}</span>
+                        <div class="btn-group btn-group-sm" role="group">
+                            <input type="radio" class="btn-check" name="pay_by" id="pay-now" value="now" @checked($payBy !== 'cheque')>
+                            <label class="btn btn-outline-secondary" for="pay-now">{{ __('Cash / bank now') }}</label>
+                            <input type="radio" class="btn-check" name="pay_by" id="pay-cheque" value="cheque" @checked($payBy === 'cheque')>
+                            <label class="btn btn-outline-secondary" for="pay-cheque"><i class="fas fa-money-check"></i> {{ __('Cheque (post-dated)') }}</label>
+                        </div>
+                    </div>
+                    <div class="row" id="cheque-fields" @class(['d-none' => $payBy !== 'cheque'])>
+                        <x-input name="cheque_no" label="Cheque no." col="col-md-4" />
+                        <x-input name="cheque_date" label="Cheque date" type="date" :value="now()->addDays(7)->toDateString()" col="col-md-4" />
+                        <div class="col-md-4 mb-3"><label class="form-label" for="bank_name">{{ $type === 'receipt' ? __('Drawer\'s bank') : __('Our bank') }}</label>
+                            <input name="bank_name" id="bank_name" class="form-control" list="bank-names" value="{{ old('bank_name') }}" maxlength="100">
+                            <datalist id="bank-names">@foreach (\App\Support\Pakistan::BANKS as $b)<option value="{{ $b }}">@endforeach</datalist></div>
+                        <div class="col-12 small text-muted mb-3"><i class="fas fa-info-circle"></i> {{ __('The cheque is recorded now and posts to the accounts when it clears. Choose a customer or supplier below.') }}</div>
+                    </div>
+                @endif
                 @if ($type === 'receipt' || $type === 'payment')
                     <div class="row">
                         <x-select name="cash_account_id" :label="$type === 'receipt' ? 'Received into' : 'Paid from'" :value="$cashLine?->account_id" required col="col-md-4">
@@ -157,6 +177,16 @@
             sum();
         });
         $party.on('change', function () { loadInvoices(this.value); });
+        // Post-dated cheque: party only, no withholding tax, cheque fields required.
+        $('[name=pay_by]').on('change', function () {
+            const cheque = this.value === 'cheque';
+            $('#cheque-fields').toggleClass('d-none', !cheque);
+            $('#cheque-fields input[name=cheque_no], #cheque-fields input[name=bank_name], #cheque-fields input[name=cheque_date]').prop('required', cheque);
+            $('[name=wht_rate],[name=wht_amount]').closest('.col-md-12').toggleClass('d-none', cheque);
+            if (cheque) { $('#c-party').prop('checked', true).trigger('change'); $('#c-account').prop('disabled', true); } else { $('#c-account').prop('disabled', false); }
+            $('[name=cash_account_id]').prop('required', !cheque);
+        });
+        $('[name=pay_by]:checked').trigger('change');
         if ($party.val()) loadInvoices($party.val());
     }
 

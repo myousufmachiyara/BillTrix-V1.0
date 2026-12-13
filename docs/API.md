@@ -51,6 +51,8 @@ Line items always use: `product_id`, `unit_id`, `quantity`, `price`, optional `d
 | POST | `/invoices` | Same fields as orders plus `payments[] {account_id, amount}`, `order_id`, `items[].order_item_id`, `return_of_id` + `items[].source_item_id` for returns, `items[].batch_no`/`expiry_date` for batch products |
 | GET | `/invoices/{id}` | Includes `fbr` status/number and `print_url` |
 | POST | `/receipts` | Recovery: `party_id`, `cash_account_id`, `amount`, optional `allocations[] {invoice_id, amount}` |
+| GET | `/cheques` | Post-dated cheques. Filters: `direction` (received/issued), `status` (`open` = pending or deposited, or one status), `party_id`, `bank`, `from`, `to` (cheque date) |
+| POST | `/cheques` | Record a cheque: `direction`, `party_id`, `bank_name`, `cheque_no`, `cheque_date`, `amount`, optional `bank_account_id`, `remarks`, `allocations[] {invoice_id, amount}`. Posts to the accounts only when it is cleared in the web app |
 | GET | `/dashboard` | Sales today/month, profit, cash, receivables, payables, stock value, 30-day trend |
 
 Stock, credit limits, below-cost rules, withholding tax and FBR reporting apply exactly as in the web app.

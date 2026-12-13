@@ -5,7 +5,7 @@
  *  - Other pages: network first, cached copy or the offline page when there's no connection.
  *  - Data requests (JSON) and every POST always go to the network; the page decides what to do offline.
  */
-const VERSION = 'bt-v3';
+const VERSION = 'bt-v4';
 const STATIC = `${VERSION}-static`;
 const PAGES = `${VERSION}-pages`;
 const scope = self.registration.scope;
@@ -65,4 +65,27 @@ self.addEventListener('fetch', (event) => {
             return res;
         }).catch(async () => (await caches.match(req, { ignoreSearch: true })) || caches.match(new URL('offline.html', scope).toString())));
     }
+});
+
+// Alerts from BillTrix (due cheques, low stock, …) shown like an app notification.
+self.addEventListener('push', (event) => {
+    let msg = {};
+    try { msg = event.data ? event.data.json() : {}; } catch (e) { msg = { title: 'BillTrix', body: event.data ? event.data.text() : '' }; }
+    event.waitUntil(self.registration.showNotification(msg.title || 'BillTrix', {
+        body: msg.body || '',
+        icon: new URL('assets/icons/icon-192.png', scope).toString(),
+        badge: new URL('assets/icons/icon-192.png', scope).toString(),
+        tag: msg.tag || undefined,
+        data: { url: msg.url || scope },
+    }));
+});
+
+self.addEventListener('notificationclick', (event) => {
+    event.notification.close();
+    const url = (event.notification.data && event.notification.data.url) || scope;
+    event.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
+        const open = list.find((c) => c.url.startsWith(scope));
+        if (open) { open.navigate(url).catch(() => {}); return open.focus(); }
+        return self.clients.openWindow(url);
+    }));
 });

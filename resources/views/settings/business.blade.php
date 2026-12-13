@@ -66,6 +66,17 @@
                     @endforeach
                 </div>
             </x-card>
+            <x-card title="Notifications">
+                <p class="text-muted small">{{ __('Alerts appear under the bell. Cheques, stock and expiry are checked every morning at 9:00; cleared or bounced cheques and credit-limit overrides are sent straight away.') }}</p>
+                <div class="row">
+                    @foreach (\App\Services\Alerts::TYPES as $key => $label)
+                        <x-check name="notify[{{ $key }}]" :label="$label" :checked="(bool) $b->setting('notify_'.$key, true)" col="col-md-6" />
+                    @endforeach
+                    <x-input name="notify_received_days" label="Remind about received cheques (days before)" type="number" min="0" max="30" :value="$b->setting('notify_received_days', 1)" col="col-md-6" />
+                    <x-input name="notify_issued_days" label="Remind about issued cheques (days before)" type="number" min="0" max="30" :value="$b->setting('notify_issued_days', 3)" col="col-md-6" />
+                    <x-check name="notify_push" label="Also send to phones" :help="\App\Services\WebPush::configured() ? 'Each person turns it on from the bell on their phone (Allow notifications on this device).' : 'Not set up on this server yet: run php artisan billtrix:vapid and add the keys to .env.'" :checked="(bool) $b->setting('notify_push', true)" col="col-12" />
+                </div>
+            </x-card>
         </div>
     </div>
     <div class="text-end mb-4"><button class="btn btn-primary btn-lg"><i class="fas fa-save"></i> {{ __('Save settings') }}</button></div>

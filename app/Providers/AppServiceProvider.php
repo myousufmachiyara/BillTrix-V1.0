@@ -51,6 +51,7 @@ class AppServiceProvider extends ServiceProvider
             'price_level' => \App\Models\PriceLevel::class,
             'category' => \App\Models\Category::class,
             'unit' => \App\Models\Unit::class,
+            'cheque' => \App\Models\Cheque::class,
         ]);
 
         // Sign-ins in the audit trail.
