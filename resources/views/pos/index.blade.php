@@ -167,6 +167,7 @@
         walkIn: @js($walkIn ? ['id' => $walkIn->id, 'text' => $walkIn->name, 'walk_in' => true, 'price_level_id' => $walkIn->price_level_id] : null),
         tax: @js($business->feature('tax')),
         inclusive: @js($business->feature('prices_include_tax')),
+        lockPrice: @js(! auth()->user()->can('sales.change_price')),
         belowCost: @js($business->feature('below_cost_warning') && ! auth()->user()->can('sales.below_cost')),
         creditSales: @js($business->feature('credit_sales')),
         holdKey: @js('bt-pos-held-'.auth()->id()),

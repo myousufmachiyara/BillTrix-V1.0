@@ -2,13 +2,17 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\BelongsToBranch;
 use App\Models\Concerns\BelongsToBusiness;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class StockBalance extends Model
 {
-    use BelongsToBusiness;
+    use BelongsToBranch, BelongsToBusiness;
+
+    /** How this model belongs to a branch (see BelongsToBranch). */
+    protected static string $branchVia = 'warehouse_id';
 
     protected $fillable = ['product_id', 'variant_id', 'warehouse_id', 'quantity'];
 

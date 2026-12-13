@@ -39,12 +39,42 @@ class ReportController extends Controller
         return view('reports.trial-balance', ['asOf' => $asOf] + $tb);
     }
 
-    public function profitLoss(Request $request): View
+    public function profitLoss(Request $request): View|StreamedResponse
     {
         $this->allow('reports.profit');
         [$from, $to] = $this->range($request, now()->startOfMonth());
+        $mode = in_array($request->query('compare'), ['previous', 'last_year', 'custom'], true) ? $request->query('compare') : null;
+        $range = ReportService::comparisonRange($from, $to, $mode,
+            $request->query('cfrom') && strtotime($request->query('cfrom')) ? date('Y-m-d', strtotime($request->query('cfrom'))) : null,
+            $request->query('cto') && strtotime($request->query('cto')) ? date('Y-m-d', strtotime($request->query('cto'))) : null);
+        $pl = $this->reports->profitLoss($from, $to);
+        $compare = $range ? $this->reports->profitLossCompare($from, $to, ...$range) : null;
 
-        return view('reports.profit-loss', compact('from', 'to') + $this->reports->profitLoss($from, $to));
+        $label = fn ($a, $b) => \Carbon\Carbon::parse($a)->format('d M Y').' – '.\Carbon\Carbon::parse($b)->format('d M Y');
+        if ($x = $this->exportIfAsked($request, 'profit-loss', $compare ? ['Section', 'Account', $label($from, $to), $label(...$range), 'Difference', 'Difference %'] : ['Section', 'Account', 'Amount'],
+            fn () => $this->profitLossRows($pl, $compare), 'Profit & Loss')) {
+            return $x;
+        }
+
+        return view('reports.profit-loss', compact('from', 'to', 'mode', 'compare') + ['range' => $range] + $pl);
+    }
+
+    private function profitLossRows(array $pl, ?array $c): array
+    {
+        $rows = [];
+        $sections = [['Revenue', 'income', 'revenue', 'Net revenue'], ['Cost of sales', 'cogs', 'cogs_total', 'Cost of sales'], ['Operating expenses', 'expenses', 'expense_total', 'Total expenses']];
+        foreach ($sections as [$title, $key, $total, $totalLabel]) {
+            foreach (($c ? $c[$key] : $pl[$key]) as $r) {
+                $rows[] = $c ? [$title, $r->account->name, $r->current, $r->compare, $r->diff, $r->pct] : [$title, $r->account->name, (float) $r->amount];
+            }
+            $rows[] = $c ? [$title, $totalLabel, $c['totals'][$total]->current, $c['totals'][$total]->compare, $c['totals'][$total]->diff, $c['totals'][$total]->pct] : [$title, $totalLabel, (float) $pl[$total]];
+            if ($key === 'cogs') {
+                $rows[] = $c ? ['', 'Gross profit', $c['totals']['gross']->current, $c['totals']['gross']->compare, $c['totals']['gross']->diff, $c['totals']['gross']->pct] : ['', 'Gross profit', (float) $pl['gross']];
+            }
+        }
+        $rows[] = $c ? ['', 'Net profit', $c['totals']['net']->current, $c['totals']['net']->compare, $c['totals']['net']->diff, $c['totals']['net']->pct] : ['', 'Net profit', (float) $pl['net']];
+
+        return $rows;
     }
 
     public function balanceSheet(Request $request): View
@@ -103,6 +133,8 @@ class ReportController extends Controller
             'from' => $from, 'to' => $to, 'party' => $party,
             'data' => $party ? $this->reports->ledger(null, $party, $from, $to) : null,
             'print' => $request->boolean('print'),
+            'chequesInHand' => $party && \App\Support\Tenant::business()->feature('pdc')
+                ? \App\Models\Cheque::open()->where('party_id', $party->id)->orderBy('cheque_date')->get() : collect(),
         ]);
     }
 
@@ -253,6 +285,28 @@ class ReportController extends Controller
         }
 
         return view('reports.expiry', ['rows' => $rows, 'days' => $days, 'warehouses' => Warehouse::orderBy('name')->pluck('name', 'id')]);
+    }
+
+    /** Post-dated cheques by due date, party, bank and status (same filters as the Cheques list). */
+    public function pdcRegister(Request $request): View|StreamedResponse
+    {
+        $this->allow('reports.accounts');
+        $query = \App\Http\Controllers\Accounting\ChequeController::filtered($request);
+
+        if ($x = $this->exportIfAsked($request, 'pdc-register', \App\Http\Controllers\Accounting\ChequeController::HEADINGS,
+            fn () => \App\Http\Controllers\Accounting\ChequeController::rows((clone $query)->orderBy('cheque_date')->orderBy('id')->get()), 'PDC register')) {
+            return $x;
+        }
+
+        $rows = (clone $query)->with(['party:id,name', 'bankAccount:id,name'])->orderBy('cheque_date')->orderBy('id')->get();
+
+        return view('reports.pdc-register', [
+            'rows' => $rows,
+            'byDirection' => $rows->groupBy('direction')->map(fn ($r) => round($r->sum('amount'), 2)),
+            'byStatus' => $rows->groupBy('status')->map(fn ($r) => (object) ['n' => $r->count(), 'amount' => round($r->sum('amount'), 2)]),
+            'party' => \App\Models\Party::find($request->integer('party_id')),
+            'banks' => \App\Models\Cheque::distinct()->orderBy('bank_name')->pluck('bank_name'),
+        ]);
     }
 
     /** Sales tax and withholding tax for the period, with party NTN/CNIC for returns and certificates. */

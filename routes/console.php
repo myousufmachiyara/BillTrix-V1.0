@@ -10,6 +10,9 @@ Artisan::command('inspire', function () {
 // Retry invoices that could not reach FBR when they were saved.
 \Illuminate\Support\Facades\Schedule::command('billtrix:fbr-sync')->everyFiveMinutes()->withoutOverlapping();
 
+// Daily alerts: due cheques, short bank balance, low stock, expiring batches (bell + phone push).
+\Illuminate\Support\Facades\Schedule::command('billtrix:notify')->dailyAt('09:00')->withoutOverlapping();
+
 // Nightly database backup (kept for 14 days). Copy storage/app/backups off the server regularly.
 \Illuminate\Support\Facades\Schedule::command('billtrix:backup')->dailyAt('01:30')->withoutOverlapping();
 

@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Models\Concerns\Auditable;
+use App\Models\Concerns\BelongsToBranch;
 use App\Models\Concerns\BelongsToBusiness;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -10,7 +11,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Delivery extends Model
 {
-    use Auditable, BelongsToBusiness;
+    use Auditable, BelongsToBranch, BelongsToBusiness;
 
     protected $fillable = ['branch_id', 'warehouse_id', 'party_id', 'order_id', 'invoice_id', 'number', 'date', 'vehicle_no', 'driver',
         'ship_to', 'notes', 'cost_total', 'created_by'];

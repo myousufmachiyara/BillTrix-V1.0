@@ -33,6 +33,7 @@
             ['Day book', route('reports.day-book'), 'All entries posted on a day or period.'],
             ['Trial balance', route('reports.trial-balance'), 'Debit and credit balance of every account.'],
             ['Balance sheet', route('reports.balance-sheet'), 'Assets, liabilities and equity.'],
+            ...(($business?->feature('pdc')) ? [['PDC register', route('reports.pdc-register', ['status' => 'open']), 'Post-dated cheques by due date, party, bank and status.']] : []),
         ]],
     ];
 @endphp

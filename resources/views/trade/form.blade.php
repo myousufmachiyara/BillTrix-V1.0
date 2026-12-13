@@ -204,6 +204,7 @@
 <script>
     BT.invoiceEditor({
         form: '#invoice-form',
+        lockPrice: @js($isSale && ! auth()->user()->can('sales.change_price')),
         type: @js($type),
         lines: @js($lines),
         returnOf: @js((bool) $invoice->return_of_id),

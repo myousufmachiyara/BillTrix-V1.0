@@ -16,6 +16,8 @@
         @elseif ($entry->source instanceof \App\Models\Invoice)
             @php $doc = array_search($entry->source->type, array_map(fn ($d) => $d[0], \App\Http\Controllers\Trade\InvoiceController::DOCS)); @endphp
             <a href="{{ route('invoices.show', [$doc, $entry->source]) }}" class="btn btn-sm btn-default no-print">{{ __('Open') }} {{ $entry->source->number }}</a>
+        @elseif ($entry->source instanceof \App\Models\Cheque)
+            <a href="{{ route('cheques.show', $entry->source) }}" class="btn btn-sm btn-default no-print"><i class="fas fa-money-check"></i> {{ __('Open cheque') }} {{ $entry->source->cheque_no }}</a>
         @endif
     </x-slot:actions>
     <div class="d-flex justify-content-between mb-3">

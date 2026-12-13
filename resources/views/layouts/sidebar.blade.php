@@ -93,8 +93,8 @@
                     </li>
                     @endcanany
 
-                    @canany(['accounts.view', 'vouchers.view'])
-                    <li class="nav-parent {{ $open('accounts.*') }} {{ in_array($vt, ['journal', 'contra']) ? 'nav-expanded nav-active' : '' }}">
+                    @canany(['accounts.view', 'vouchers.view', 'cheques.view'])
+                    <li class="nav-parent {{ $open('accounts.*', 'cheques.*') }} {{ in_array($vt, ['journal', 'contra']) ? 'nav-expanded nav-active' : '' }}">
                         <a class="nav-link" href="#"><i class="fas fa-book"></i><span>{{ __('Accounts') }}</span></a>
                         <ul class="nav nav-children">
                             @can('accounts.view')<li class="{{ $is('accounts.*') }}"><a class="nav-link" href="{{ route('accounts.index') }}">{{ __('Chart of Accounts') }}</a></li>@endcan
@@ -104,6 +104,9 @@
                                 <li class="{{ $vt === 'contra' ? 'nav-active' : '' }}"><a class="nav-link" href="{{ route('vouchers.index', 'contra') }}">{{ __('Cash ⇄ Bank Transfers') }}</a></li>
                                 <li class="{{ $vt === 'journal' ? 'nav-active' : '' }}"><a class="nav-link" href="{{ route('vouchers.index', 'journal') }}">{{ __('Journal Vouchers') }}</a></li>
                             @endcan
+                            @feature('pdc')
+                                @can('cheques.view')<li class="{{ $is('cheques.*') }}"><a class="nav-link" href="{{ route('cheques.index', ['status' => 'open']) }}">{{ __('Cheques (PDC)') }}</a></li>@endcan
+                            @endfeature
                         </ul>
                     </li>
                     @endcanany
