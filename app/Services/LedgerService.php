@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\Account;
 use App\Models\JournalEntry;
 use App\Models\JournalLine;
+use App\Support\Books;
 use App\Support\Tenant;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Validation\ValidationException;
@@ -23,6 +24,7 @@ class LedgerService
      */
     public function post(array $meta, array $lines): JournalEntry
     {
+        Books::check($meta['date'] ?? null);
         $normalized = $this->normalize($lines);
 
         $debits = round(array_sum(array_column($normalized, 'debit')), 2);
@@ -70,7 +72,10 @@ class LedgerService
         JournalEntry::where('source_type', $source->getMorphClass())
             ->where('source_id', $source->getKey())
             ->get()
-            ->each(fn (JournalEntry $e) => $e->delete()); // lines & allocations cascade
+            ->each(function (JournalEntry $e) {
+                Books::check($e->date, changing: true);
+                $e->delete(); // lines & allocations cascade
+            });
     }
 
     private function normalize(array $lines): array

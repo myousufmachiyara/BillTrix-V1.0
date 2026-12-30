@@ -35,4 +35,9 @@ return [
         ],
     ],
 
+    // Shopify Admin API version used by the Shopify connection (Settings → Shopify).
+    'shopify' => [
+        'api_version' => env('SHOPIFY_API_VERSION', '2026-07'),
+    ],
+
 ];

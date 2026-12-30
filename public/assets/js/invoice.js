@@ -239,6 +239,120 @@
         // Sell at the set price: users without "change price" can't edit prices or give discounts (the server checks too).
         if (cfg.lockPrice) $form.find('[name=discount]').val(0).prop('readonly', true);
 
+        // ── offline (new sale invoices) ──────────────────────────────────
+        // Items and customers are kept on this device; with no internet a bill is queued here with its own id
+        // and sent once the connection is back (the server ignores a second copy).
+        if (cfg.offline) {
+            const O = cfg.offline;
+            const store = {
+                get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
+                set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } },
+            };
+            const local = () => store.get(O.catalogKey, { products: [], customers: [] });
+            const queue = () => store.get(O.queueKey, []);
+            const setQueue = (q) => { store.set(O.queueKey, q); showQueue(); };
+            const uuid = () => (window.crypto && crypto.randomUUID) ? crypto.randomUUID()
+                : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => { const r = Math.random() * 16 | 0; return (c === 'x' ? r : (r & 0x3 | 0x8)).toString(16); });
+            const refresh = () => { if (navigator.onLine) $.getJSON(O.catalogUrl, { warehouse_id: $warehouse.val() }, (d) => store.set(O.catalogKey, d)); };
+            const findProducts = (q) => {
+                const n = (q || '').toLowerCase();
+                return local().products.filter((p) => !n || p.name.toLowerCase().includes(n) || (p.sku || '').toLowerCase() === n || p.barcode === q).slice(0, 30)
+                    .map((p) => ({ ...p, text: p.name + (p.sku ? ` [${p.sku}]` : '') }));
+            };
+            const findCustomers = (q) => {
+                const n = (q || '').toLowerCase();
+                return local().customers.filter((c) => !n || c.text.toLowerCase().includes(n) || (c.code || '').toLowerCase() === n).slice(0, 30);
+            };
+            // Search the network first, the device copy when there is no connection.
+            const transport = (fallback) => (params, success) => {
+                if (!navigator.onLine) { success({ results: fallback(params.data.q) }); return { abort() {} }; }
+                return $.ajax(params).done(success).fail(() => success({ results: fallback(params.data.q) }));
+            };
+            const rewire = ($el, fallback, extra) => {
+                if (!$el.length) return;
+                const opts = $el.data('select2') ? $el.data('select2').options.options : {};
+                if ($el.data('select2')) $el.select2('destroy');
+                $el.select2($.extend(true, {}, opts, { ajax: { url: opts.ajax?.url, transport: transport(fallback), data: extra || opts.ajax?.data, processResults: (d) => d } }));
+            };
+            rewire($search, findProducts, (p) => ({ q: p.term, warehouse_id: $warehouse.val(), party_id: $party.val() }));
+            rewire($party, findCustomers, (p) => ({ q: p.term, type: 'customer' }));
+            $scan.on('keydown', function (e) {
+                if (e.key !== 'Enter' || navigator.onLine) return;
+                e.stopImmediatePropagation();
+                const code = $.trim(this.value);
+                const p = local().products.find((x) => x.barcode === code || x.sku === code);
+                if (p) { addProduct(p, 1); $scan.val(''); } else { $scan.addClass('is-invalid'); setTimeout(() => $scan.removeClass('is-invalid'), 800); }
+            });
+
+            const $box = $(`<div class="alert alert-warning d-none" id="offline-box"></div>`).prependTo($form);
+            function showQueue() {
+                const q = queue(), failed = q.filter((b) => b.error);
+                if (!q.length && navigator.onLine) { $box.addClass('d-none'); return; }
+                $box.removeClass('d-none').html(`${navigator.onLine ? '' : `<div><i class="fas fa-wifi"></i> <strong>${t('No connection.')}</strong> ${t('Bills you save now are kept on this device and sent when the connection is back.')}</div>`}
+                    ${q.length ? `<div class="mt-1">${q.length - failed.length} ${t('bill(s) waiting to be sent')}${navigator.onLine ? ` <button type="button" class="btn btn-sm btn-warning ms-2" data-sync>${t('Send now')}</button>` : ''}</div>` : ''}
+                    ${failed.map((b) => `<div class="small text-danger mt-1">${BT.esc(b.at)} · ${BT.esc(b.party)} · ${BT.money(b.total)}: ${BT.esc(b.error)} <button type="button" class="btn btn-link btn-sm p-0 text-danger" data-drop="${b.body.client_uuid}">${t('Remove')}</button></div>`).join('')}`);
+            }
+            let syncing = false;
+            async function sync() {
+                if (syncing || !navigator.onLine) return;
+                syncing = true;
+                try {
+                    for (const bill of queue().filter((b) => !b.error)) {
+                        try {
+                            const r = await $.ajax({ url: O.storeUrl, method: 'POST', contentType: 'application/json', data: JSON.stringify(bill.body), timeout: 20000 });
+                            setQueue(queue().filter((b) => b.body.client_uuid !== bill.body.client_uuid));
+                            $box.removeClass('d-none alert-warning').addClass('alert-success').html(`${t('Offline bill sent')}: <a href="${BT.esc(r.url)}">${BT.esc(r.number)}</a>`);
+                        } catch (x) {
+                            if (!x.status || x.status >= 500) break;
+                            if (x.status === 419 || x.status === 401) break;
+                            const msg = x.responseJSON?.errors ? Object.values(x.responseJSON.errors).flat().join(' ') : (x.responseJSON?.message || `HTTP ${x.status}`);
+                            setQueue(queue().map((b) => b.body.client_uuid === bill.body.client_uuid ? { ...b, error: msg } : b));
+                        }
+                    }
+                } finally { syncing = false; }
+            }
+            $box.on('click', '[data-sync]', sync);
+            $box.on('click', '[data-drop]', function () {
+                if (confirm(t('Remove this bill? It will not be recorded.'))) setQueue(queue().filter((b) => b.body.client_uuid !== $(this).data('drop')));
+            });
+            window.addEventListener('online', () => { showQueue(); sync(); refresh(); });
+            window.addEventListener('offline', showQueue);
+            setInterval(sync, 30000);
+
+            // Saving with no connection: keep the bill here instead of posting the form.
+            $form.on('submit', function (e) {
+                if (navigator.onLine || e.isDefaultPrevented()) return;
+                e.preventDefault();
+                if ($tbody.find('[data-f=order_item_id],[data-f=delivery_item_id]').length) { alert(t('Bills from orders or challans need a connection.')); return false; }
+                const val = (n) => $form.find(`[name=${n}]`).val();
+                const items = [];
+                $tbody.find('tr').each(function () {
+                    const $r = $(this), it = {};
+                    if (BT.num($r.find('[data-f=quantity]').val()) <= 0) return;
+                    $r.find('[data-f]').each(function () { const v = $(this).val(); if (v !== '' && v !== null) it[$(this).data('f')] = v; });
+                    items.push(it);
+                });
+                const total = recalc();
+                const body = {
+                    client_uuid: uuid(), sold_at: val('date'), party_id: val('party_id'), warehouse_id: val('warehouse_id'), reference: val('reference') || null,
+                    customer_name: val('customer_name') || null, customer_phone: val('customer_phone') || null, discount: BT.num(val('discount')),
+                    other_charges: BT.num(val('other_charges')), round_off: BT.num(val('round_off')), notes: val('notes') || null,
+                    payment_mode: $form.find('[name=payment_mode]:checked').val(), paid_amount: BT.num(val('paid_amount')), payment_account_id: val('payment_account_id') || null,
+                    apply_offers: $form.find('[name=apply_offers]').is(':checked'), items,
+                };
+                setQueue([...queue(), { at: new Date().toLocaleString(), party: $party.find('option:selected').text(), total, body }]);
+                // Start the next bill.
+                $tbody.empty(); $form.find('[name=discount],[name=other_charges],[name=round_off]').val(0); $form.find('[name=notes],[name=reference]').val('');
+                recalc();
+                $form.find('button[type=submit]').prop('disabled', false);
+                alert(t('No connection — bill saved on this device and will be sent automatically.'));
+                return false;
+            });
+            refresh();
+            showQueue();
+            sync();
+        }
+
         // Initial rows
         (cfg.lines || []).forEach((l) => $tbody.append(rowHtml(l)));
         if ($form.find('[name=payment_mode]:checked').val() === 'cash') $form.find('[name=paid_amount]').prop('readonly', true);

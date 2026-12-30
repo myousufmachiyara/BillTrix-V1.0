@@ -12,6 +12,9 @@
     let sel = -1;                  // selected line index
     let party = P.walkIn;          // {id, text, walk_in, price_level_id, credit_limit}
     let discMode = 'amt';
+    let offers = P.offers || [];   // running offers (same rules as PromotionService)
+    let coupon = null;             // {code, value_type, value, min_amount, label} — checked online
+    let gifts = [];                // [{code, amount, balance}] gift vouchers used as payment
     const payModal = new bootstrap.Modal('#payModal');
     const recentModal = new bootstrap.Modal('#recentModal');
     const heldModal = new bootstrap.Modal('#heldModal');
@@ -31,9 +34,33 @@
     const unitOf = (l) => l.units.find((u) => +u.unit_id === +l.unit_id) || { factor: 1 };
     const unitPrice = (p, unit) => (unit.sale_price !== null && unit.sale_price !== undefined) ? +unit.sale_price : +p.sale_price * (+unit.factor || 1);
 
+    // ── offers (mirror of App\Services\PromotionService) ───────────────────
+    const running = () => { const d = today(); return offers.filter((o) => (!o.starts_on || o.starts_on <= d) && (!o.ends_on || o.ends_on >= d)); };
+    function lineOffer(l) {
+        let best = null, pct = 0;
+        running().forEach((o) => {
+            if (o.type !== 'percent' && o.type !== 'buy_get') return;
+            const hit = o.applies_to === 'category' ? o.category_ids.includes(+l.category_id) : (o.applies_to === 'products' ? o.product_ids.includes(+l.product_id) : true);
+            if (!hit) return;
+            let p = 0;
+            if (o.type === 'percent') p = Math.min(Math.max(o.value, 0), 100);
+            else if (o.buy_qty > 0 && o.get_qty > 0 && l.qty >= o.buy_qty + o.get_qty) p = Math.floor(l.qty / (o.buy_qty + o.get_qty) + 0.000001) * o.get_qty / l.qty * 100;
+            if (p > pct + 0.00001) { pct = p; best = o; }
+        });
+        pct = BT.round(pct, 4);
+        return best && pct > (l.disc || 0) + 0.00001 ? { pct, name: best.name } : null;
+    }
+    function billOffer(lines) {
+        let best = null;
+        running().forEach((o) => { if (o.type === 'bill' && lines + 0.001 >= o.min_amount && (!best || o.value > best.value)) best = o; });
+        return best ? { name: best.name, amount: BT.round(lines * Math.min(best.value, 100) / 100) } : null;
+    }
+
     function lineCalc(l) {
         const gross = l.qty * l.price;
-        const disc = BT.round(gross * Math.min(Math.max(l.disc, 0), 100) / 100);
+        const offer = l.offer === undefined ? null : l.offer;
+        const pct = offer ? offer.pct : l.disc;
+        const disc = BT.round(gross * Math.min(Math.max(pct, 0), 100) / 100);
         const taxable = gross - disc;
         const rate = P.tax ? l.tax_rate : 0;
         const tax = P.inclusive ? BT.round(taxable * rate / (100 + rate)) : BT.round(taxable * rate / 100);
@@ -43,11 +70,20 @@
 
     function totals() {
         let gross = 0, idisc = 0, tax = 0, lines = 0, qty = 0;
-        cart.forEach((l) => { const c = lineCalc(l); gross += c.gross; idisc += c.disc; tax += c.tax; lines += c.amount; qty += l.qty; });
+        cart.forEach((l) => { l.offer = lineOffer(l); const c = lineCalc(l); gross += c.gross; idisc += c.disc; tax += c.tax; lines += c.amount; qty += l.qty; });
+        lines = BT.round(lines);
         let disc = Math.max(BT.num($('#disc').val()), 0);
         if (discMode === 'pct') disc = BT.round(lines * Math.min(disc, 100) / 100);
-        const total = BT.round(Math.max(lines - disc, 0));
-        return { gross, idisc, tax, disc, total, qty };
+        const offer = billOffer(lines);
+        const offerAmt = offer ? offer.amount : 0;
+        let couponAmt = 0, couponNote = '';
+        if (coupon) {
+            const base = Math.max(lines - disc - offerAmt, 0);
+            if (coupon.min_amount && base + 0.001 < coupon.min_amount) couponNote = `${t('Voucher')} ${coupon.code}: min ${BT.money(coupon.min_amount)}`;
+            else couponAmt = BT.round(Math.min(coupon.value_type === 'percent' ? base * Math.min(coupon.value, 100) / 100 : coupon.value, base));
+        }
+        const total = BT.round(Math.max(lines - Math.min(disc + offerAmt + couponAmt, lines), 0));
+        return { gross, idisc, tax, disc, total, qty, lines, offer, offerAmt, couponAmt, couponNote };
     }
 
     // ── cart ──────────────────────────────────────────────────────────────
@@ -61,7 +97,7 @@
         } else {
             const unit = p.units.find((u) => +u.unit_id === +unitId) || { factor: 1 };
             cart.push({
-                product_id: pid, variant_id: vid, name: p.name, units: p.units, unit_id: unitId, qty,
+                product_id: pid, variant_id: vid, name: p.name, units: p.units, unit_id: unitId, qty, category_id: p.category_id || null,
                 price: BT.round(unitPrice(p, unit), 4), disc: 0, tax_rate: P.tax ? (p.tax_rate || 0) : 0,
                 avg_cost: p.avg_cost || 0, stock: p.stock, base_sale: p.sale_price,
             });
@@ -72,6 +108,7 @@
     }
 
     function render() {
+        cart.forEach((l) => { l.offer = lineOffer(l); });
         const $c = $('#cart').empty();
         if (!cart.length) {
             $c.append(`<div class="empty text-center text-muted py-5"><i class="fas fa-shopping-basket fa-3x mb-3 opacity-25"></i><div>${t('Scan or tap a product to start')}</div></div>`);
@@ -92,10 +129,14 @@
                     ${P.lockPrice ? '' : `<input type="number" step="any" min="0" max="100" class="form-control" style="width:62px" data-disc value="${l.disc || ''}" placeholder="${t('% off')}" title="Line discount %">`}
                     <button class="btn btn-link text-danger p-0 ms-auto" data-del title="${t('Remove')}"><i class="fas fa-times"></i></button>
                 </div>
+                ${l.offer ? `<div class="small text-success"><i class="fas fa-tags"></i> ${BT.esc(l.offer.name)} −${BT.round(l.offer.pct, 2)}%</div>` : ''}
                 ${below ? `<div class="msg">${t('Below cost')} (${BT.money(l.avg_cost * factor)})</div>` : ''}${short ? `<div class="msg">${t('Only')} ${BT.qty(l.stock)} ${t('in stock')}</div>` : ''}
             </div>`);
         });
         const tt = totals();
+        $('#t-offer-row').toggleClass('d-none', !tt.offerAmt); $('#t-offer-name').text(tt.offer ? tt.offer.name : ''); $('#t-offer').text('-' + BT.money(tt.offerAmt));
+        $('#t-coupon-row').toggleClass('d-none', !coupon); $('#coupon-box').toggleClass('d-none', !!coupon);
+        $('#t-coupon-name').text(coupon ? `${coupon.code} · ${coupon.label}${tt.couponNote ? ' — ' + tt.couponNote : ''}` : ''); $('#t-coupon').text('-' + BT.money(tt.couponAmt));
         $('#t-count').text(`${cart.length} ${t('lines')} · ${BT.qty(tt.qty)} ${t('qty')}`);
         $('#t-gross').text(BT.money(tt.gross));
         $('#t-idisc').text(BT.money(tt.idisc));
@@ -144,6 +185,7 @@
         set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } },
     };
     let catalog = (store.get(P.catalogKey, {}) || {}).products || [];
+    if (!navigator.onLine && (store.get(P.catalogKey, {}) || {}).offers) offers = store.get(P.catalogKey, {}).offers;
     const offline = () => !navigator.onLine;
     const uuid = () => (window.crypto && crypto.randomUUID) ? crypto.randomUUID()
         : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => { const r = Math.random() * 16 | 0; return (c === 'x' ? r : (r & 0x3 | 0x8)).toString(16); });
@@ -153,6 +195,7 @@
         if (offline() || !P.catalogUrl) return;
         $.getJSON(P.catalogUrl, { warehouse_id: P.warehouseId }, (d) => {
             catalog = d.products || [];
+            if (d.offers) { offers = d.offers; render(); }
             if (!store.set(P.catalogKey, d)) toast(t('This device is low on storage; offline selling may be limited.'), 'warning');
         });
     }
@@ -226,7 +269,8 @@
     function printLocal(bill, change) {
         const rows = bill.body.items.map((i) => {
             const l = bill.lines.find((x) => x.product_id === i.product_id && (x.variant_id || null) === (i.variant_id || null) && +x.unit_id === +i.unit_id) || {};
-            return `<tr><td colspan="2">${BT.esc(l.name || '')}</td></tr><tr><td>${BT.qty(i.quantity)} x ${BT.money(i.price)}${i.discount_percent ? ' -' + i.discount_percent + '%' : ''}</td><td class="r">${BT.money(lineCalc({ qty: i.quantity, price: i.price, disc: i.discount_percent || 0, tax_rate: i.tax_rate || 0 }).amount)}</td></tr>`;
+            const pct = l.pct !== undefined ? l.pct : (i.discount_percent || 0);
+            return `<tr><td colspan="2">${BT.esc(l.name || '')}</td></tr><tr><td>${BT.qty(i.quantity)} x ${BT.money(i.price)}${pct ? ' -' + BT.qty(pct) + '%' : ''}</td><td class="r">${BT.money(lineCalc({ qty: i.quantity, price: i.price, disc: pct, tax_rate: i.tax_rate || 0 }).amount)}</td></tr>`;
         }).join('');
         const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><style>
             @page{size:80mm auto;margin:0}body{font-family:"Courier New",monospace;font-size:12px;width:74mm;margin:0 auto;padding:3mm 0}
@@ -234,7 +278,7 @@
             <body onload="window.print()"><div class="c b">${BT.esc(P.businessName)}</div><div class="c">${t('PROVISIONAL RECEIPT — OFFLINE')}</div><hr>
             <div>${BT.esc(bill.at)} · ${BT.esc(bill.party)}</div><div>${t('Ref')}: ${bill.body.client_uuid.slice(0, 8).toUpperCase()}</div><hr>
             <table>${rows}</table><hr><table>
-            ${bill.body.discount ? `<tr><td>${t('Discount')}</td><td class="r">-${BT.money(bill.body.discount)}</td></tr>` : ''}
+            ${bill.disc ? `<tr><td>${t('Discount')}</td><td class="r">-${BT.money(bill.disc)}</td></tr>` : ''}
             <tr class="b"><td>${t('TOTAL')}</td><td class="r">${BT.money(bill.total)}</td></tr>
             <tr><td>${t('Paid')}</td><td class="r">${BT.money(bill.paid + change)}</td></tr>
             ${change > 0 ? `<tr><td>${t('Change')}</td><td class="r">${BT.money(change)}</td></tr>` : ''}</table><hr>
@@ -325,7 +369,7 @@
     const held = () => { try { return JSON.parse(localStorage.getItem(P.holdKey) || '[]'); } catch (e) { return []; } };
     const saveHeld = (list) => { try { localStorage.setItem(P.holdKey, JSON.stringify(list)); } catch (e) { /* storage unavailable */ } showHeld(); };
     const showHeld = () => { const n = held().length; $('#held-count').text(n).toggleClass('d-none', !n); };
-    function clearBill() { cart = []; sel = -1; $('#disc').val(0); $('#cust-name,#cust-phone').val(''); if (P.walkIn) setParty(P.walkIn); render(); $('#scan').trigger('focus'); }
+    function clearBill() { cart = []; sel = -1; coupon = null; gifts = []; $('#coupon').val(''); $('#disc').val(0); $('#cust-name,#cust-phone').val(''); if (P.walkIn) setParty(P.walkIn); render(); $('#scan').trigger('focus'); }
     $('#btn-hold').on('click', () => {
         if (!cart.length) return;
         saveHeld([...held(), { at: new Date().toLocaleTimeString(), cart, party, disc: $('#disc').val(), name: $('#cust-name').val(), phone: $('#cust-phone').val(), total: totals().total }]);
@@ -348,11 +392,47 @@
     });
     $('#btn-clear').on('click', () => { if (!cart.length || confirm(t('Clear this bill?'))) clearBill(); });
 
+    // ── vouchers (checked online) ─────────────────────────────────────────
+    function checkCode(code, kind, ok) {
+        if (offline()) { toast(t('Vouchers need a connection.'), 'warning'); return; }
+        $.getJSON(P.couponUrl, { code, kind, total: totals().lines, party_id: party?.id })
+            .done(ok)
+            .fail((x) => { beep(false); toast(x.responseJSON?.message || x.responseJSON?.errors?.code?.[0] || 'Error'); });
+    }
+    $('#coupon-apply').on('click', () => {
+        const code = $.trim($('#coupon').val());
+        if (!code) return;
+        checkCode(code, 'discount', (c) => { coupon = c; beep(true); render(); });
+    });
+    $('#coupon').on('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); $('#coupon-apply').trigger('click'); } });
+    $('#coupon-remove').on('click', () => { coupon = null; $('#coupon').val(''); render(); });
+    function showGifts() {
+        $('#gift-list').html(gifts.map((g, i) => `<div class="d-flex justify-content-between align-items-center small border rounded px-2 py-1 mb-1">
+            <span><i class="fas fa-gift text-success"></i> ${BT.esc(g.code)} <span class="text-muted">(${BT.money(g.balance)} ${t('left')})</span></span>
+            <span>${BT.money(g.amount)} <button class="btn btn-link btn-sm text-danger p-0 ms-1" data-gift-remove="${i}"><i class="fas fa-times"></i></button></span></div>`).join(''));
+    }
+    $('#gift-add').on('click', () => {
+        const code = $.trim($('#gift-code').val()).toUpperCase();
+        if (!code || gifts.some((g) => g.code === code)) return;
+        checkCode(code, 'gift', (c) => {
+            const c0 = payCalc();
+            const use = BT.round(Math.min(c.balance, Math.max(c0.total - gifts.reduce((a, g) => a + g.amount, 0), 0)));
+            if (use <= 0) return;
+            gifts.push({ code: c.code, amount: use, balance: c.balance });
+            $('#gift-code').val(''); showGifts();
+            // The voucher pays first: reduce cash to what is still due.
+            $('.pay-amt').val(''); const c1 = payCalc(); $('.pay-amt[data-cash=1]').first().val(Math.max(c1.due, 0).toFixed(2)); payCalc();
+        });
+    });
+    $('#gift-code').on('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); $('#gift-add').trigger('click'); } });
+    $('#gift-list').on('click', '[data-gift-remove]', function () { gifts.splice(+$(this).data('gift-remove'), 1); showGifts(); payCalc(); });
+
     // ── payment ───────────────────────────────────────────────────────────
     function openPay() {
         if (!cart.length) return;
         const tt = totals();
         $('#pay-total').text(BT.money(tt.total));
+        gifts = []; showGifts(); $('#gift-code').val('').prop('disabled', offline()); $('#gift-add').prop('disabled', offline());
         $('.pay-amt').val('');
         $('.pay-amt[data-cash=1]').first().val(tt.total.toFixed(2));
         $('#pay-error').addClass('d-none');
@@ -364,6 +444,7 @@
         const total = totals().total;
         let sum = 0, nonCash = 0;
         $('.pay-amt').each(function () { const v = BT.num(this.value); sum += v; if (+$(this).data('cash') !== 1) nonCash += v; });
+        gifts.forEach((g) => { sum += g.amount; nonCash += g.amount; });
         const due = BT.round(total - sum);
         // Change only comes out of cash.
         const change = Math.max(-due, 0);
@@ -403,19 +484,22 @@
             if (+$(this).data('cash') === 1 && changeLeft > 0) { const take = Math.min(v, changeLeft); v -= take; changeLeft -= take; }
             if (v > 0) payments.push({ account_id: $(this).data('account'), amount: BT.round(v) });
         });
+        gifts.forEach((g) => payments.push({ gift_code: g.code, amount: BT.round(g.amount) }));
         const tt = totals();
         const body = {
             party_id: party.id, warehouse_id: P.warehouseId,
             customer_name: party.walk_in ? $('#cust-name').val() : null, customer_phone: party.walk_in ? $('#cust-phone').val() : null,
             discount: tt.disc,
+            apply_offers: offers.length > 0,
+            coupon_code: coupon ? coupon.code : null,
             items: cart.map((l) => ({ product_id: l.product_id, variant_id: l.variant_id || null, unit_id: l.unit_id, quantity: l.qty, price: l.price, discount_percent: l.disc, tax_rate: l.tax_rate })),
             payments,
             client_uuid: uuid(),
             sold_at: today(),
         };
         const keepOffline = () => {
-            const bill = { at: new Date().toLocaleString(), party: party.text, total: tt.total, paid: payments.reduce((a, p) => a + p.amount, 0),
-                body, lines: cart.map((l) => ({ product_id: l.product_id, variant_id: l.variant_id || null, unit_id: l.unit_id, name: l.name })) };
+            const bill = { at: new Date().toLocaleString(), party: party.text, total: tt.total, paid: payments.reduce((a, p) => a + p.amount, 0), disc: BT.round(tt.disc + tt.offerAmt + tt.couponAmt),
+                body, lines: cart.map((l) => ({ product_id: l.product_id, variant_id: l.variant_id || null, unit_id: l.unit_id, name: l.name, pct: l.offer ? l.offer.pct : l.disc })) };
             setQueue([...queue(), bill]);
             payModal.hide();
             toast(t('No connection — bill saved on this device and will be sent automatically.'), 'warning');

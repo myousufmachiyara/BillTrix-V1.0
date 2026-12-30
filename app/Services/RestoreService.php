@@ -22,7 +22,11 @@ class RestoreService
 {
     /** Business rows are removed in this order (rows that point at others go first). */
     private const DELETE_ORDER = [
-        'payment_allocations', 'journal_lines', 'cheque_events', 'cheques', 'journal_entries',
+        'shopify_logs', 'shopify_orders', 'shopify_links', 'shopify_stores',
+        'coupon_uses', 'promotion_uses', 'product_promotion', 'promotions',
+        'landed_cost_items', 'landed_cost_charges', 'landed_cost_invoices', 'landed_costs',
+        'production_items', 'productions', 'recipe_items', 'recipes',
+        'payment_allocations', 'journal_lines', 'cheque_events', 'cheques', 'coupons', 'journal_entries',
         'invoice_items', 'delivery_items', 'stock_movements', 'batch_stocks', 'deliveries', 'invoices', 'order_items', 'orders', 'cash_sessions',
         'stock_adjustment_items', 'stock_adjustments', 'stock_transfer_items', 'stock_transfers', 'stock_balances', 'batches',
         'party_prices', 'product_prices', 'product_units', 'attribute_value_product_variant', 'product_variants', 'products', 'attribute_values', 'attributes',
@@ -95,6 +99,9 @@ class RestoreService
             $this->deferForeignKeys(true);
             try {
                 $usersBranch = User::withoutGlobalScopes()->where('business_id', $businessId)->pluck('branch_id', 'id');
+                // Shopify keys are not in backup files: keep the live ones.
+                $shopifyKeys = Schema::hasTable('shopify_stores') ? DB::table('shopify_stores')->where('business_id', $businessId)
+                    ->get(['id', 'encrypted_token', 'encrypted_client_id', 'encrypted_client_secret', 'token_expires_at'])->keyBy('id') : collect();
 
                 // 1. Remove this business's current rows.
                 $ids = $this->currentIds($businessId);
@@ -120,6 +127,10 @@ class RestoreService
                         continue;
                     }
                     $counts[$table] = $this->insertRows($table, $data[$table] ?? []);
+                }
+
+                foreach ($shopifyKeys as $id => $keys) {
+                    DB::table('shopify_stores')->where('id', $id)->update(collect((array) $keys)->except('id')->all());
                 }
 
                 // Deleting branches cleared users' branch: put it back.
@@ -150,7 +161,8 @@ class RestoreService
     private function currentIds(int $businessId): array
     {
         $ids = [];
-        foreach (['journal_entries', 'invoices', 'orders', 'deliveries', 'stock_adjustments', 'stock_transfers', 'batches', 'products', 'product_variants', 'parties', 'attributes'] as $t) {
+        foreach (['journal_entries', 'invoices', 'orders', 'deliveries', 'stock_adjustments', 'stock_transfers', 'batches', 'products', 'product_variants', 'parties', 'attributes',
+            'landed_costs', 'promotions', 'coupons', 'recipes', 'productions', 'shopify_stores'] as $t) {
             $ids[$t] = Schema::hasTable($t) ? DB::table($t)->where('business_id', $businessId)->pluck('id')->all() : [];
         }
 

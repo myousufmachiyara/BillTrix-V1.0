@@ -139,6 +139,18 @@
                         <td>{{ __('Bill discount') }}</td>
                         <td><input type="number" step="any" min="0" name="discount" class="form-control form-control-sm text-end" value="{{ old('discount', (float) $invoice->discount) }}"></td>
                     </tr>
+                    @if ($type === 'sale' && $business->feature('promotions'))
+                        <tr>
+                            <td colspan="2">
+                                <div class="form-check mb-1"><input type="hidden" name="apply_offers" value="0"><input class="form-check-input" type="checkbox" name="apply_offers" value="1" id="apply_offers" @checked(old('apply_offers', ! $invoice->exists && $runningOffers))>
+                                    <label class="form-check-label small" for="apply_offers">{{ __('Apply running offers') }} @if ($runningOffers)<span class="badge bg-success">{{ $runningOffers }}</span>@endif</label></div>
+                                <div class="input-group input-group-sm"><span class="input-group-text"><i class="fas fa-ticket-alt"></i></span>
+                                    <input name="coupon_code" value="{{ old('coupon_code') }}" class="form-control text-uppercase @error('coupon_code') is-invalid @enderror" placeholder="{{ __('Discount voucher code') }}" maxlength="40" autocomplete="off"></div>
+                                @error('coupon_code')<div class="text-danger small">{{ $message }}</div>@enderror
+                                <div class="form-text">{{ __('Offers and the voucher are worked out when you save.') }}</div>
+                            </td>
+                        </tr>
+                    @endif
                     <tr>
                         <td>{{ __($isSale ? 'Delivery / other' : 'Freight / other') }}</td>
                         <td><input type="number" step="any" min="0" name="other_charges" class="form-control form-control-sm text-end" value="{{ old('other_charges', (float) $invoice->other_charges) }}"></td>
@@ -216,6 +228,10 @@
         party: @js($invoice->party ? ['credit_limit' => (float) $invoice->party->credit_limit, 'walk_in' => $invoice->party->is_walk_in, 'is_filer' => $invoice->party->is_filer, 'wht_exempt' => $invoice->party->wht_exempt] : null),
         wht: @js($business->feature('wht') ? ['filer' => (float) $business->setting($isSale ? 'wht_sales_filer' : 'wht_purchase_filer'), 'nonfiler' => (float) $business->setting($isSale ? 'wht_sales_nonfiler' : 'wht_purchase_nonfiler')] : null),
         fee: @js($type === 'sale' && $business->setting('fbr_mode') === 'pos' ? (float) $business->setting('fbr_service_fee', 1) : 0),
+        offline: @js($type === 'sale' && ! $invoice->exists ? [
+            'catalogUrl' => route('offline-sales.catalog'), 'storeUrl' => route('offline-sales.store'),
+            'catalogKey' => 'bt-sale-catalog-'.$business->id, 'queueKey' => 'bt-sale-queue-'.$business->id.'-'.auth()->id(),
+        ] : null),
     });
 </script>
 @endpush

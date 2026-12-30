@@ -90,6 +90,26 @@ class PagesTest extends TestCase
             '/reports/withholding', '/reports/expiry', '/products?export=xlsx',
             '/settings/audit', '/settings/audit?type=invoice', '/settings/backup', '/pos/catalog', '/attributes', '/labels', '/products/create',
         ]);
+        // New modules (demo data has offers, vouchers, extra expenses, a recipe and a production run).
+        $b = $this->user->business->fresh();
+        $b->update(['settings' => array_merge($b->settings ?? [], ['promotions' => true, 'production' => true, 'shopify' => true, 'multi_warehouse' => true, 'pdc' => true,
+            'multi_unit' => true, 'customer_prices' => true])]);
+        Tenant::set($b->fresh());
+        $store = \App\Models\ShopifyStore::create(['name' => 'Web', 'shop_domain' => 'web.myshopify.com', 'status' => 'connected']);
+        $lc = \App\Models\LandedCost::first();
+        $recipe = \App\Models\Recipe::first();
+        $run = \App\Models\Production::first();
+        $urls = array_merge($urls, [
+            '/books/close', '/imports', '/purchase-expenses', '/purchase-expenses/create', "/purchase-expenses/create?invoice[]={$purchase->id}",
+            '/promotions', '/promotions/create', '/promotions/'.\App\Models\Promotion::value('id').'/edit',
+            '/voucher-codes', '/voucher-codes?kind=gift', '/voucher-codes/create', '/voucher-codes/create?kind=gift', '/voucher-codes/'.\App\Models\Coupon::value('id'),
+            '/recipes', '/recipes/create', "/recipes/{$recipe->id}/edit", '/production', '/production/create', "/production/create?recipe={$recipe->id}",
+            '/settings/shopify', "/settings/shopify/{$store->id}", '/offline/sales/catalog', '/pos/coupon?code=WELCOME500&kind=discount&total=6000',
+        ], $lc ? ["/purchase-expenses/{$lc->id}"] : [], $run ? ["/production/{$run->id}"] : []);
+        foreach (array_keys(\App\Imports\ImportRegistry::all()) as $key) {
+            $urls[] = "/imports/{$key}";
+            $urls[] = "/imports/{$key}/template";
+        }
         if ($dc) {
             $urls = array_merge($urls, ["/deliveries/{$dc->id}", "/deliveries/{$dc->id}/edit", "/deliveries/{$dc->id}/print", "/sales/create?deliveries={$dc->id}"]);
         }

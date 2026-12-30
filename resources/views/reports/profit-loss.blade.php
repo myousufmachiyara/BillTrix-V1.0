@@ -17,6 +17,7 @@
 @endphp
 <form class="row g-2 align-items-end mb-3 filters no-print">
     <x-date-range :from="$from" :to="$to" />
+    @if (\App\Support\Tenant::business()->planAllows('pl_compare'))
     <div class="col-auto"><label class="form-label small mb-1" for="compare">{{ __('Compare with') }}</label>
         <select name="compare" id="compare" class="form-select form-select-sm">
             <option value="">{{ __('Nothing') }}</option>
@@ -26,6 +27,7 @@
         </select></div>
     <div class="col-auto" data-custom @class(['d-none' => $mode !== 'custom'])><label class="form-label small mb-1">{{ __('Compare from') }}</label><input type="date" name="cfrom" value="{{ request('cfrom') }}" class="form-control form-control-sm"></div>
     <div class="col-auto" data-custom @class(['d-none' => $mode !== 'custom'])><label class="form-label small mb-1">{{ __('Compare to') }}</label><input type="date" name="cto" value="{{ request('cto') }}" class="form-control form-control-sm"></div>
+    @endif
     <div class="col-auto"><button class="btn btn-sm btn-primary">{{ __('Show') }}</button> <button type="button" onclick="window.print()" class="btn btn-sm btn-default" title="{{ __('Print') }}"><i class="fas fa-print"></i></button>
         <a href="{{ request()->fullUrlWithQuery(['export' => 'xlsx']) }}" class="btn btn-sm btn-default" title="{{ __('Excel') }}"><i class="fas fa-file-excel text-success"></i></a></div>
 </form>

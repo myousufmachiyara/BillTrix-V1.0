@@ -100,6 +100,58 @@ class RestoreTest extends TestCase
         $this->assertSame(1, \App\Models\AuditLog::where('event', 'restored')->count());
     }
 
+    public function test_new_modules_round_trip_and_shopify_keys_stay_out_of_the_file(): void
+    {
+        Storage::fake('local');
+        $this->setUpBusiness('wholesale', ['promotions' => true, 'production' => true, 'shopify' => true, 'allow_negative_stock' => true]);
+        $cash = \App\Models\Account::system('cash');
+        $raw = $this->product(['name' => 'Fabric']);
+        $made = $this->product(['name' => 'Suit', 'sale_price' => 2000]);
+        $bill = app(InvoiceService::class)->save('purchase', ['date' => now()->toDateString(), 'party_id' => $this->party('supplier')->id, 'warehouse_id' => $this->warehouse->id,
+            'items' => [['product_id' => $raw->id, 'unit_id' => $raw->unit_id, 'quantity' => 20, 'price' => 100]]]);
+        app(\App\Services\LandedCostService::class)->create(['date' => now()->toDateString(), 'method' => 'value', 'invoice_ids' => [$bill->id], 'charges' => [['description' => 'Cargo', 'amount' => 200, 'account_id' => $cash->id]]]);
+        $recipe = \App\Models\Recipe::create(['name' => 'Suit', 'product_id' => $made->id, 'output_quantity' => 1]);
+        $recipe->items()->create(['product_id' => $raw->id, 'quantity' => 2]);
+        app(\App\Services\ProductionService::class)->save(['date' => now()->toDateString(), 'warehouse_id' => $this->warehouse->id, 'recipe_id' => $recipe->id, 'product_id' => $made->id, 'quantity' => 5, 'labour_cost' => 500,
+            'items' => [['product_id' => $raw->id, 'quantity' => 10]]]);
+        $promo = \App\Models\Promotion::create(['name' => '10%', 'type' => 'percent', 'value' => 10, 'applies_to' => 'all']);
+        $gift = app(\App\Services\CouponService::class)->issueGift(['value' => 1000, 'account_id' => $cash->id]);
+        app(InvoiceService::class)->save('sale', ['date' => now()->toDateString(), 'party_id' => Party::where('is_walk_in', true)->value('id'), 'warehouse_id' => $this->warehouse->id, 'apply_offers' => true,
+            'items' => [['product_id' => $made->id, 'unit_id' => $made->unit_id, 'quantity' => 1, 'price' => 2000]], 'payments' => [['gift_code' => $gift->code, 'amount' => 1000], ['account_id' => $cash->id, 'amount' => 800]]]);
+        $store = \App\Models\ShopifyStore::create(['name' => 'Web', 'shop_domain' => 'web.myshopify.com', 'status' => 'connected', 'warehouse_id' => $this->warehouse->id]);
+        $store->setToken('shpat_secret_123');
+        $store->links()->create(['product_id' => $made->id, 'shopify_product_id' => '1', 'shopify_variant_id' => '2', 'inventory_item_id' => '3']);
+
+        $count = fn () => collect(['landed_costs', 'landed_cost_items', 'recipes', 'recipe_items', 'productions', 'production_items', 'promotions', 'promotion_uses', 'coupons', 'coupon_uses', 'shopify_stores', 'shopify_links'])
+            ->mapWithKeys(fn ($t) => [$t => DB::table($t)->count()])->all();
+        $before = $count() + ['stock' => $this->snapshot($this->owner->business_id)['stock'], 'gift' => $gift->fresh()->balance()];
+        $this->assertTrue(collect($before)->except(['gift'])->every(fn ($n) => $n > 0), json_encode($before));
+
+        $zip = $this->download();
+        $za = new \ZipArchive;
+        $za->open($zip);
+        $all = '';
+        for ($i = 0; $i < $za->numFiles; $i++) {
+            $all .= $za->getFromIndex($i);
+        }
+        $this->assertStringNotContainsString($store->fresh()->getRawOriginal('encrypted_token'), $all, 'the encrypted key is not in the file');
+        $this->assertStringNotContainsString('shpat_secret_123', $all);
+        $this->assertSame('••••••', \App\Models\AuditLog::where('auditable_type', 'shopify_store')->get()->last(fn ($l) => isset($l->new_values['encrypted_token']))->new_values['encrypted_token']);
+        $this->assertStringContainsString('web.myshopify.com', $all);
+
+        // Change things, then restore.
+        $promo->delete();
+        DB::table('landed_cost_charges')->delete();
+        $store->setToken('shpat_new_live');
+        $confirmUrl = $this->post('/settings/backup/restore', ['backup' => new UploadedFile($zip, 'backup.zip', 'application/zip', null, true)])->headers->get('Location');
+        $this->post($confirmUrl, ['business_name' => 'Test Traders', 'password' => 'secret123'])->assertSessionHas('success');
+
+        \App\Models\Account::flushSystemCache();
+        $this->assertEquals($before, $count() + ['stock' => $this->snapshot($this->owner->business_id)['stock'], 'gift' => $gift->fresh()->balance()]);
+        $this->assertSame('shpat_new_live', \App\Models\ShopifyStore::first()->token(), 'the live Shopify key is kept');
+        $this->assertSame(1, DB::table('landed_cost_charges')->count());
+    }
+
     public function test_wrong_business_version_or_user_is_refused(): void
     {
         Storage::fake('local');

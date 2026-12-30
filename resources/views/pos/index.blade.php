@@ -74,6 +74,12 @@
                 @if ($business->feature('tax'))<div class="d-flex justify-content-between"><span>{{ __('Tax') }}</span><span id="t-tax">0.00</span></div>@endif
                 <div class="d-flex justify-content-between align-items-center mt-1"><span>{{ __('Bill discount') }}</span>
                     <div class="input-group input-group-sm" style="width:150px"><input id="disc" type="number" min="0" step="any" class="form-control text-end" value="0"><button class="btn btn-outline-secondary" id="disc-pct" type="button" title="{{ __('Enter % instead') }}">%</button></div></div>
+                @if ($business->feature('promotions'))
+                    <div class="d-flex justify-content-between text-success d-none" id="t-offer-row"><span><i class="fas fa-tags"></i> <span id="t-offer-name">{{ __('Offer') }}</span></span><span id="t-offer">0.00</span></div>
+                    <div class="d-flex justify-content-between align-items-center mt-1" id="coupon-box"><span>{{ __('Voucher') }}</span>
+                        <div class="input-group input-group-sm" style="width:190px"><input id="coupon" class="form-control text-uppercase" placeholder="{{ __('Code') }}" maxlength="40" autocomplete="off"><button class="btn btn-outline-secondary" id="coupon-apply" type="button">{{ __('Apply') }}</button></div></div>
+                    <div class="d-flex justify-content-between text-success d-none" id="t-coupon-row"><span><i class="fas fa-ticket-alt"></i> <span id="t-coupon-name"></span> <button class="btn btn-link btn-sm p-0 text-danger" id="coupon-remove" type="button" title="{{ __('Remove') }}"><i class="fas fa-times"></i></button></span><span id="t-coupon">0.00</span></div>
+                @endif
                 <div class="grand d-flex justify-content-between"><span>{{ __('TOTAL') }}</span><span id="t-total">0.00</span></div>
             </div>
             <div class="pos-actions">
@@ -102,6 +108,14 @@
                                 <button class="btn btn-outline-secondary pay-rest" type="button" title="{{ __('Put the balance here') }}">{{ __('Rest') }}</button>
                             </div>
                         @endforeach
+                        @if ($business->feature('promotions'))
+                            <div class="input-group mb-2" id="gift-row">
+                                <span class="input-group-text" style="width:150px"><i class="fas fa-gift me-2"></i>{{ __('Gift voucher') }}</span>
+                                <input class="form-control text-uppercase" id="gift-code" placeholder="{{ __('Code') }}" maxlength="40" autocomplete="off">
+                                <button class="btn btn-outline-secondary" type="button" id="gift-add">{{ __('Use') }}</button>
+                            </div>
+                            <div id="gift-list" class="mb-2"></div>
+                        @endif
                         <div class="d-flex flex-wrap gap-2 mt-2" id="quick-cash">
                             <button class="btn btn-light border" data-add="exact">{{ __('Exact') }}</button>
                             @foreach ([100, 500, 1000, 5000] as $n)<button class="btn btn-light border" data-add="{{ $n }}">+{{ number_format($n) }}</button>@endforeach
@@ -174,6 +188,8 @@
         queueKey: @js('bt-pos-queue-'.$business->id.'-'.auth()->id()),
         catalogKey: @js('bt-pos-catalog-'.$business->id.'-'.($warehouse?->id ?? 0)),
         catalogUrl: @js(route('pos.catalog')),
+        couponUrl: @js(route('pos.coupon')),
+        offers: @js($offers),
         swUrl: @js(asset('sw.js')),
         businessName: @js($business->name),
         t: @js(collect(['lines', 'qty', 'Below cost', 'Only', 'in stock', 'No products found.', 'Bill held', 'No held bills.', 'Replace the current bill?', 'Clear this bill?',
@@ -181,7 +197,8 @@
             'Could not save the sale.', 'No product with code', 'No bills yet.', 'Reprint', 'Return / exchange', 'Scan or tap a product to start', '% off', 'Remove', 'lines',
             'This device is low on storage; offline selling may be limited.', 'to send', 'need attention', 'Offline bill sent', 'Your session expired. Reload the POS to send waiting bills.',
             'Remove this bill', 'Waiting for connection', 'Remove this bill? It will not be recorded.', 'PROVISIONAL RECEIPT — OFFLINE', 'Ref', 'Discount', 'TOTAL', 'Paid',
-            'Bill number will be issued when this device is back online.', 'No connection — bill saved on this device and will be sent automatically.'])
+            'Bill number will be issued when this device is back online.', 'No connection — bill saved on this device and will be sent automatically.',
+            'Offer', 'Offers', 'Voucher', 'Vouchers need a connection.', 'Gift voucher', 'left', 'off'])
             ->mapWithKeys(fn ($k) => [$k => __($k)])),
         quick: @js($quick),
     };

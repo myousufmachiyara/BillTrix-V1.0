@@ -13,6 +13,32 @@ return [
 
     'allow_registration' => env('BILLTRIX_ALLOW_REGISTRATION', false),
 
+    /*
+    | Plans. Each business is on a plan (businesses.plan, or this install's default). A feature listed in
+    | plan_features works only on that plan or higher; everything else is on every plan. Plans are ordered
+    | lowest first. Set BILLTRIX_DEFAULT_PLAN=basic on a Basic install; change one business with
+    | `php artisan billtrix:plan {business} {plan}`.
+    */
+    'default_plan' => env('BILLTRIX_DEFAULT_PLAN', 'standard'),
+    'plans' => [
+        'basic' => ['label' => 'Basic', 'max_branches' => 1],
+        'standard' => ['label' => 'Standard', 'max_branches' => null],
+    ],
+    'plan_features' => [
+        'multi_branch' => 'standard',
+        'multi_warehouse' => 'standard',
+        'variants' => 'standard',
+        'batches' => 'standard',
+        'price_levels' => 'standard',
+        'sales_orders' => 'standard',
+        'purchase_orders' => 'standard',
+        'pdc' => 'standard',
+        'promotions' => 'standard',
+        'shopify' => 'standard',
+        'production' => 'standard',
+        'pl_compare' => 'standard',
+    ],
+
     'categories' => [
         'retail' => 'Retailer',
         'wholesale' => 'Wholesaler',
@@ -62,6 +88,9 @@ return [
         'batches' => false,
         'variants' => false,         // product variations: size, colour, … with stock per variation
         'pdc' => false,              // post-dated cheques received and issued
+        'promotions' => false,       // offers, discount vouchers and gift vouchers
+        'shopify' => false,          // Shopify stores: products, stock, prices and orders
+        'production' => false,       // recipes and production runs
         'expiry_alert_days' => 60,
         'quotation_terms' => "Prices valid for 7 days.\nDelivery within 3 working days of confirmation.",
     ],
@@ -78,11 +107,13 @@ return [
         'whatsapp' => env('BILLTRIX_DEMO_WHATSAPP'),   // shown to demo visitors, e.g. 0330 6505059
         'gtm_id' => env('BILLTRIX_DEMO_GTM_ID'),
         // Demo visitors get every permission except these.
-        'denied' => ['settings.*', 'users.*', 'roles.*', 'fbr.*', 'audit.*', 'backups.*', 'api.*', 'imports.*'],
+        // Visitors may try the Import Center (small files), but not close the books or connect a Shopify store.
+        'denied' => ['settings.*', 'users.*', 'roles.*', 'fbr.*', 'audit.*', 'backups.*', 'api.*', 'books.*', 'shopify.*'],
+        'import_rows' => 300,
         // Features switched on in the demo business so visitors see everything.
         'settings' => ['pos' => true, 'pos_shifts' => false, 'multi_warehouse' => true, 'multi_unit' => true, 'price_levels' => true,
             'credit_limits' => true, 'quotations' => true, 'sales_orders' => true, 'purchase_orders' => true, 'delivery_challans' => true,
-            'customer_prices' => true, 'batches' => true, 'variants' => true],
+            'customer_prices' => true, 'batches' => true, 'variants' => true, 'pdc' => true, 'promotions' => true, 'production' => true],
         'business_types' => ['General / kiryana store', 'Garments & shoes', 'Wholesale / distribution', 'Hardware, paint & electrical',
             'Medical & cosmetics', 'Electronics & mobiles', 'Crockery, toys & general items', 'Restaurant / bakery', 'Other'],
         'statuses' => ['new' => 'New', 'contacted' => 'Contacted', 'interested' => 'Interested', 'converted' => 'Converted', 'not_interested' => 'Not interested'],
@@ -116,6 +147,8 @@ return [
         'opening' => 'OB',
         'stock_adjustment' => 'SA',
         'stock_transfer' => 'ST',
+        'landed_cost' => 'LC',
+        'production' => 'MO',
         'invoice_entry' => 'IJ',
         'stock_entry' => 'SJ',
         'quotation' => 'QT',
@@ -158,6 +191,7 @@ return [
                 ['2103', 'Accrued Expenses', 'liability', null, null],
                 ['2104', 'Withholding Tax Payable', 'liability', 'tax', 'wht_payable'],
                 ['2105', 'FBR POS Fee Payable', 'liability', 'tax', 'pos_fee_payable'],
+                ['2106', 'Gift Vouchers Outstanding', 'liability', null, 'gift_vouchers'],
             ]],
             ['22', 'Loans', 'liability', null, null, [
                 ['2201', 'Bank Loans', 'liability', null, null],
@@ -181,6 +215,7 @@ return [
                 ['5101', 'Cost of Goods Sold', 'expense', null, 'cogs'],
                 ['5102', 'Inventory Adjustments', 'expense', null, 'stock_adjustment'],
                 ['5103', 'Freight Inward', 'expense', null, 'freight_inward'],
+                ['5104', 'Production Labour & Overheads Absorbed', 'expense', null, 'production_absorbed'],
             ]],
             ['52', 'Operating Expenses', 'expense', null, null, [
                 ['5201', 'Salaries & Wages', 'expense', null, null],
@@ -226,19 +261,23 @@ return [
         'purchase_orders' => ['view', 'create', 'edit', 'delete'],
         'deliveries' => ['view', 'create', 'edit', 'delete'],
         'reports' => ['sales', 'purchases', 'inventory', 'accounts', 'profit', 'tax'],
-        'imports' => ['products', 'parties'],
+        'imports' => ['products', 'parties', 'accounts', 'opening', 'purchases', 'sales'],
         'api' => ['use'],
         'fbr' => ['manage'],
         'audit' => ['view'],
         'backups' => ['download', 'restore'],
+        'books' => ['close', 'reopen', 'backdate'],
+        'promotions' => ['view', 'manage', 'sell_gift'],
+        'shopify' => ['manage'],
+        'production' => ['view', 'create', 'delete', 'recipes'],
     ],
 
     'roles' => [
         'Owner' => '*',
         'Manager' => ['dashboard.*', 'parties.*', 'vouchers.*', 'cheques.*', 'products.*', 'stock.*', 'sales.*', 'sale_returns.*', 'purchases.*', 'purchase_returns.*', 'pos.*', 'reports.*', 'accounts.view',
-            'cash_sessions.*', 'quotations.*', 'sales_orders.*', 'purchase_orders.*', 'deliveries.*', 'imports.*', 'api.use', 'fbr.manage'],
-        'Accountant' => ['dashboard.view', 'accounts.*', 'parties.*', 'vouchers.*', 'cheques.*', 'reports.*', 'sales.view', 'purchases.view', 'products.view', 'stock.view', 'cash_sessions.view', 'imports.parties', 'fbr.manage'],
-        'Cashier' => ['pos.use', 'sales.view', 'sales.create', 'sale_returns.view', 'sale_returns.create', 'parties.view', 'parties.create', 'products.view', 'quotations.view', 'quotations.create', 'cheques.view', 'cheques.create', 'api.use'],
-        'Storekeeper' => ['products.view', 'products.labels', 'stock.*', 'purchases.view', 'reports.inventory', 'deliveries.*', 'sales_orders.view', 'purchase_orders.view'],
+            'cash_sessions.*', 'quotations.*', 'sales_orders.*', 'purchase_orders.*', 'deliveries.*', 'imports.*', 'api.use', 'fbr.manage', 'books.close', 'books.backdate', 'promotions.*', 'shopify.manage', 'production.*'],
+        'Accountant' => ['dashboard.view', 'accounts.*', 'parties.*', 'vouchers.*', 'cheques.*', 'reports.*', 'sales.view', 'purchases.view', 'products.view', 'stock.view', 'cash_sessions.view', 'imports.parties', 'imports.accounts', 'imports.opening', 'fbr.manage', 'books.close', 'books.backdate'],
+        'Cashier' => ['promotions.view', 'promotions.sell_gift', 'pos.use', 'sales.view', 'sales.create', 'sale_returns.view', 'sale_returns.create', 'parties.view', 'parties.create', 'products.view', 'quotations.view', 'quotations.create', 'cheques.view', 'cheques.create', 'api.use'],
+        'Storekeeper' => ['production.view', 'production.create', 'products.view', 'products.labels', 'stock.*', 'purchases.view', 'reports.inventory', 'deliveries.*', 'sales_orders.view', 'purchase_orders.view'],
     ],
 ];

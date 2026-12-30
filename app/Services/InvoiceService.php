@@ -44,6 +44,7 @@ class InvoiceService
         $this->creditOverride = null;
         if ($invoice) {
             $this->guardFiscalised($invoice, 'edited');
+            $this->guardLandedCosts($invoice);
         }
 
         $saved = DB::transaction(function () use ($type, $data, $invoice) {
@@ -65,12 +66,15 @@ class InvoiceService
             $this->guardLinks($type, $party, $lines);
             // Selling at the set price unless the user may change it (sales.change_price).
             $priceChanges = in_array($type, ['sale', 'sale_return'], true) ? app(PriceGuard::class)->check($party, $lines, $data) : [];
+            // Offers and coupons come after the price check: they are the business's own discounts, not the user's.
+            [$data, $lines, $deals] = $type === 'sale' ? $this->applyDeals($data, $lines, $party, $invoice) : [$data, $lines, []];
             $totals = $this->withTaxesAndFees($type, $party, $this->totals($lines, $data), $data);
 
-            // Payments: a list of [account_id, amount] (POS split tender) or a single amount + account.
+            // Payments: a list of [account_id, amount] (POS split tender) or a single amount + account; gift vouchers pay like money.
             $payments = collect($data['payments'] ?? [['account_id' => $data['payment_account_id'] ?? null, 'amount' => $data['paid_amount'] ?? 0]])
-                ->map(fn ($p) => ['account_id' => (int) ($p['account_id'] ?? 0) ?: Account::system('cash')->id, 'amount' => round(max((float) ($p['amount'] ?? 0), 0), 2)])
+                ->map(fn ($p) => ['account_id' => (int) ($p['account_id'] ?? 0) ?: Account::system('cash')->id, 'amount' => round(max((float) ($p['amount'] ?? 0), 0), 2), 'gift_code' => $p['gift_code'] ?? null])
                 ->filter(fn ($p) => $p['amount'] > 0)->values();
+            $payments = $type === 'sale' ? $this->giftPayments($payments, $party, $invoice) : $payments->filter(fn ($p) => ! $p['gift_code'])->values();
             $paid = round(min($payments->sum('amount'), $totals['total']), 2);
             $mode = $data['payment_mode'] ?? ($paid >= $totals['total'] ? 'cash' : 'credit');
 
@@ -106,8 +110,9 @@ class InvoiceService
 
             Delivery::whereIn('id', $lines->pluck('delivery.id')->filter()->unique())->update(['invoice_id' => $invoice->id]);
 
+            $this->recordDeals($invoice, $deals);
             foreach ($payments as $p) {
-                $this->postPayment($invoice, $p['amount'], $p['account_id']);
+                $this->postPayment($invoice, $p['amount'], $p['account_id'], $p['coupon'] ?? null);
             }
 
             $this->orders->refreshMany(array_merge($previousOrders ?? [], $this->orderIdsOf($invoice)));
@@ -130,7 +135,7 @@ class InvoiceService
         // Report to FBR after the sale is committed; a failure is retried later and never blocks the bill.
         $this->fbr->queue($saved);
 
-        if ($this->creditOverride) {
+        if ($this->creditOverride && ! \App\Support\Importing::active()) {
             [$party, $limit, $after] = $this->creditOverride;
             try {
                 app(Alerts::class)->creditLimitOverride($saved, $party, $limit, $after);
@@ -145,6 +150,7 @@ class InvoiceService
     public function delete(Invoice $invoice): void
     {
         $this->guardFiscalised($invoice, 'deleted');
+        $this->guardLandedCosts($invoice);
 
         if ($invoice->returns()->exists()) {
             throw ValidationException::withMessages(['invoice' => __('Delete the returns made against this invoice first.')]);
@@ -201,6 +207,8 @@ class InvoiceService
 
     private function unpost(Invoice $invoice): void
     {
+        \App\Models\PromotionUse::where('invoice_id', $invoice->id)->delete();
+        \App\Models\CouponUse::where('invoice_id', $invoice->id)->delete();
         $this->stock->reverse($invoice);
         $this->ledger->deleteForSource($invoice);
         Delivery::where('invoice_id', $invoice->id)->update(['invoice_id' => null]);
@@ -365,7 +373,8 @@ class InvoiceService
         $rate = min(max($rate, 0), 100);
         $wht = round($totals['total'] * $rate / 100, 2);
 
-        $fee = ($type === 'sale' && $business->setting('fbr_mode') === 'pos') ? round((float) $business->setting('fbr_service_fee', 1), 2) : 0.0;
+        // The FBR POS fee is only for bills reported to FBR; imported old bills are not.
+        $fee = ($type === 'sale' && $business->setting('fbr_mode') === 'pos' && ! \App\Support\Importing::active()) ? round((float) $business->setting('fbr_service_fee', 1), 2) : 0.0;
 
         return array_merge($totals, [
             'wht_rate' => $rate,
@@ -562,11 +571,106 @@ class InvoiceService
         }
     }
 
-    /** Cash/bank received or paid at the time of the invoice. */
-    private function postPayment(Invoice $invoice, float $amount, int $accountId): void
+    /** A purchase with extra expenses spread over it can't change underneath them. */
+    private function guardLandedCosts(Invoice $invoice): void
     {
-        $account = Account::cashOrBank()->find($accountId)
-            ?? throw ValidationException::withMessages(['payment_account_id' => __('Choose a cash or bank account for the payment.')]);
+        if ($invoice->type === 'purchase' && ($numbers = \App\Models\LandedCost::whereHas('invoices', fn ($q) => $q->whereKey($invoice->id))->pluck('number'))->isNotEmpty()) {
+            throw ValidationException::withMessages(['invoice' => __('Extra expenses :n are spread over this bill. Delete them first.', ['n' => $numbers->implode(', ')])]);
+        }
+    }
+
+    /**
+     * Offers (apply_offers) and a discount coupon (coupon_code) on a sale: line offers become line discounts,
+     * the bill offer and the coupon are added to the bill discount.
+     *
+     * @return array{0: array, 1: Collection, 2: array} data, lines, what was applied (for recordDeals)
+     */
+    private function applyDeals(array $data, Collection $lines, Party $party, ?Invoice $editing): array
+    {
+        $deals = ['lines' => [], 'bill' => null, 'coupon' => null];
+        $promos = app(PromotionService::class);
+        $code = trim((string) ($data['coupon_code'] ?? ''));
+        if (empty($data['apply_offers']) && $code === '') {
+            return [$data, $lines, $deals];
+        }
+        if (! empty($data['apply_offers']) && $promos->enabled()) {
+            $res = $promos->applyToLines(array_values($data['items']), $data['date']);
+            if ($res['changed']) {
+                $data['items'] = $res['items'];
+                $lines = $this->buildLines($data['items'], 'sale', null, $editing);
+            }
+            $deals['lines'] = $res['applied'];
+        }
+        $linesTotal = round($lines->sum('amount'), 2);
+        $discount = round(max((float) ($data['discount'] ?? 0), 0), 2);
+        if (! empty($data['apply_offers']) && $promos->enabled() && ($offer = $promos->billOffer($linesTotal, $data['date']))) {
+            $deals['bill'] = $offer;
+            $discount += $offer[1];
+        }
+        if ($code !== '') {
+            $coupons = app(CouponService::class);
+            $coupon = $coupons->find($code, 'discount') ?? throw ValidationException::withMessages(['coupon_code' => __('No discount voucher with code :c.', ['c' => strtoupper($code)])]);
+            $base = max($linesTotal - $discount, 0);
+            if ($why = $coupons->usable($coupon, $base, $party->is_walk_in ? null : $party->id, $editing?->id)) {
+                throw ValidationException::withMessages(['coupon_code' => $why]);
+            }
+            $off = $coupons->discountFor($coupon, $base);
+            $deals['coupon'] = [$coupon, $off];
+            $discount += $off;
+        }
+        $data['discount'] = round(min($discount, $linesTotal), 2);
+
+        return [$data, $lines, $deals];
+    }
+
+    /** Gift vouchers used as payment: checked and turned into payments from the gift voucher liability. */
+    private function giftPayments(Collection $payments, Party $party, ?Invoice $editing): Collection
+    {
+        $coupons = app(CouponService::class);
+
+        return $payments->map(function ($p) use ($coupons, $party, $editing) {
+            if (! $p['gift_code']) {
+                return $p;
+            }
+            $gift = $coupons->find($p['gift_code'], 'gift') ?? throw ValidationException::withMessages(['payments' => __('No gift voucher with code :c.', ['c' => strtoupper($p['gift_code'])])]);
+            $gift = \App\Models\Coupon::whereKey($gift->id)->lockForUpdate()->first();
+            if ($why = $coupons->usable($gift, 0, $party->is_walk_in ? null : $party->id, $editing?->id)) {
+                throw ValidationException::withMessages(['payments' => $why]);
+            }
+            if ($p['amount'] > $gift->balance() + 0.001) {
+                throw ValidationException::withMessages(['payments' => __('Gift voucher :c has only :b left.', ['c' => $gift->code, 'b' => money($gift->balance())])]);
+            }
+
+            return ['account_id' => CouponService::liability()->id, 'amount' => $p['amount'], 'gift_code' => $gift->code, 'coupon' => $gift];
+        })->values();
+    }
+
+    private function recordDeals(Invoice $invoice, array $deals): void
+    {
+        if (! $deals) {
+            return;
+        }
+        $items = $invoice->items()->orderBy('id')->get()->values();
+        $byPromo = [];
+        foreach ($deals['lines'] ?? [] as $i => $promotionId) {
+            $byPromo[$promotionId] = ($byPromo[$promotionId] ?? 0) + (float) ($items[$i]->discount_amount ?? 0);
+        }
+        if ($deals['bill'] ?? null) {
+            $byPromo[$deals['bill'][0]->id] = ($byPromo[$deals['bill'][0]->id] ?? 0) + $deals['bill'][1];
+        }
+        foreach ($byPromo as $id => $amount) {
+            \App\Models\PromotionUse::create(['promotion_id' => $id, 'invoice_id' => $invoice->id, 'amount' => round($amount, 2)]);
+        }
+        if ($deals['coupon'] ?? null) {
+            \App\Models\CouponUse::create(['coupon_id' => $deals['coupon'][0]->id, 'invoice_id' => $invoice->id, 'amount' => $deals['coupon'][1]]);
+        }
+    }
+
+    /** Cash/bank received or paid at the time of the invoice (or a gift voucher spent on it). */
+    private function postPayment(Invoice $invoice, float $amount, int $accountId, ?\App\Models\Coupon $gift = null): void
+    {
+        $account = $gift ? CouponService::liability() : (Account::cashOrBank()->find($accountId)
+            ?? throw ValidationException::withMessages(['payment_account_id' => __('Choose a cash or bank account for the payment.')]));
         $inflow = in_array($invoice->type, ['sale', 'purchase_return'], true);
         $control = $invoice->isSaleSide() ? 'receivable' : 'payable';
 
@@ -590,5 +694,8 @@ class InvoiceService
         ]);
 
         PaymentAllocation::create(['journal_entry_id' => $je->id, 'invoice_id' => $invoice->id, 'amount' => $amount]);
+        if ($gift) {
+            \App\Models\CouponUse::create(['coupon_id' => $gift->id, 'invoice_id' => $invoice->id, 'amount' => $amount]);
+        }
     }
 }

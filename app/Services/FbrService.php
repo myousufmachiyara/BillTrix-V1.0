@@ -62,7 +62,8 @@ class FbrService
     /** Mark a new or changed invoice for reporting and try right away. */
     public function queue(Invoice $invoice): void
     {
-        if (! $this->applies($invoice)) {
+        // Old bills brought in from a spreadsheet are history, not new sales to report.
+        if (\App\Support\Importing::active() || ! $this->applies($invoice)) {
             return;
         }
         $invoice->forceFill(['fbr_status' => 'pending'])->saveQuietly();

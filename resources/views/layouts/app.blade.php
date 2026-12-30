@@ -212,7 +212,9 @@
     <script>window.BT_SW = @js(asset('sw.js'));
         window.BT_I18N = @js(app()->getLocale() === 'en' ? null : collect(['Search…', 'Search product…', 'In stock (base units)', 'in stock', 'pending', 'of', 'Batch', 'Auto — earliest expiry first', 'exp',
             'Batch no.', 'Expiry', 'Remove', 'Below cost', 'This bill alone exceeds the credit limit of', 'Add at least one item.', 'Balance', 'Account…', 'Difference', 'Balanced',
-            'Choose challans of one customer', 'Customer', 'Supplier'])->mapWithKeys(fn ($k) => [$k => __($k)]));</script>
+            'Choose challans of one customer', 'Customer', 'Supplier', 'No connection.', 'Bills you save now are kept on this device and sent when the connection is back.',
+            'bill(s) waiting to be sent', 'Send now', 'Offline bill sent', 'Remove this bill? It will not be recorded.', 'Bills from orders or challans need a connection.',
+            'No connection — bill saved on this device and will be sent automatically.'])->mapWithKeys(fn ($k) => [$k => __($k)]));</script>
     <script src="{{ asset('assets/js/billtrix.js') }}?v={{ @filemtime(public_path('assets/js/billtrix.js')) }}"></script>
     @if (session('print'))
         <script>window.open(@json(session('print')), '_blank');</script>

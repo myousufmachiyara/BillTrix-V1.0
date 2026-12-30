@@ -20,3 +20,6 @@ Artisan::command('inspire', function () {
 if (config('billtrix.demo.enabled') && config('billtrix.demo.nightly_reset')) {
     \Illuminate\Support\Facades\Schedule::command('billtrix:demo-reset --force')->dailyAt('03:00')->withoutOverlapping();
 }
+
+// Shopify: new orders become sale invoices and stock is sent, every 15 minutes (stores with it switched on).
+\Illuminate\Support\Facades\Schedule::command('billtrix:shopify-sync')->everyFifteenMinutes()->withoutOverlapping();

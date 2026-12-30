@@ -30,9 +30,21 @@ class BackupService
         'batch_stocks' => ['batch_id', 'batches'],
         'attribute_values' => ['attribute_id', 'attributes'],
         'attribute_value_product_variant' => ['product_variant_id', 'product_variants'],
+        'landed_cost_invoices' => ['landed_cost_id', 'landed_costs'],
+        'landed_cost_charges' => ['landed_cost_id', 'landed_costs'],
+        'landed_cost_items' => ['landed_cost_id', 'landed_costs'],
+        'product_promotion' => ['promotion_id', 'promotions'],
+        'promotion_uses' => ['promotion_id', 'promotions'],
+        'coupon_uses' => ['coupon_id', 'coupons'],
+        'recipe_items' => ['recipe_id', 'recipes'],
+        'production_items' => ['production_id', 'productions'],
+        'shopify_links' => ['shopify_store_id', 'shopify_stores'],
+        'shopify_orders' => ['shopify_store_id', 'shopify_stores'],
+        'shopify_logs' => ['shopify_store_id', 'shopify_stores'],
     ];
 
-    private const HIDDEN = ['password', 'remember_token'];
+    /** Never written to a backup file: passwords and Shopify keys (restore keeps the live ones). */
+    private const HIDDEN = ['password', 'remember_token', 'encrypted_token', 'encrypted_client_id', 'encrypted_client_secret', 'oauth_state'];
 
     public function disk(): \Illuminate\Contracts\Filesystem\Filesystem
     {
@@ -170,7 +182,11 @@ class BackupService
         $order = ['businesses', 'branches', 'warehouses', 'users', 'document_sequences', 'tax_rates', 'price_levels', 'accounts', 'parties', 'party_prices',
             'units', 'categories', 'attributes', 'attribute_values', 'products', 'product_variants', 'attribute_value_product_variant', 'product_units', 'product_prices', 'batches', 'batch_stocks', 'stock_balances', 'stock_movements',
             'invoices', 'invoice_items', 'orders', 'order_items', 'deliveries', 'delivery_items', 'journal_entries', 'journal_lines', 'payment_allocations',
-            'stock_adjustments', 'stock_adjustment_items', 'stock_transfers', 'stock_transfer_items', 'cash_sessions', 'cheques', 'cheque_events', 'audit_logs'];
+            'stock_adjustments', 'stock_adjustment_items', 'stock_transfers', 'stock_transfer_items', 'cash_sessions', 'cheques', 'cheque_events',
+            'landed_costs', 'landed_cost_invoices', 'landed_cost_charges', 'landed_cost_items',
+            'promotions', 'product_promotion', 'promotion_uses', 'coupons', 'coupon_uses',
+            'recipes', 'recipe_items', 'productions', 'production_items',
+            'shopify_stores', 'shopify_links', 'shopify_orders', 'shopify_logs', 'audit_logs'];
 
         return array_values(array_filter($order, fn ($t) => Schema::hasTable($t)));
     }

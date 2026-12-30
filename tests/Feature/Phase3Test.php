@@ -174,6 +174,21 @@ class Phase3Test extends TestCase
         $this->assertEquals(['B1' => 5.0, 'B2' => 10.0], app(\App\Services\StockService::class)->batchStock($p->id)->pluck('quantity', 'batch_no')->map(fn ($q) => (float) $q)->all());
     }
 
+    /** Files made from the first (single-sheet) templates still import. */
+    private const OLD_HEADINGS = [
+        'products' => ['Name*', 'SKU', 'Barcode', 'Category', 'Unit* (pcs, kg …)', 'Purchase price', 'Sale price', 'Reorder level', 'HS code', 'Tax rate %', 'Opening qty', 'Opening cost'],
+        'parties' => ['Type* (customer/supplier/both)', 'Name*', 'Code', 'Phone', 'Email', 'Address', 'City', 'NTN', 'CNIC', 'Credit limit', 'Credit days', 'Opening balance (+ owes us, − we owe)'],
+    ];
+
+    private function importFile(string $type, $file)
+    {
+        $this->post("/imports/{$type}", ['file' => $file, 'date' => now()->toDateString()])->assertRedirect();
+        $check = session("import.{$type}");
+        $this->assertTrue($check['result']['ok'], json_encode($check['result']['errors']));
+
+        return $this->post("/imports/{$type}/run", ['token' => $check['token']]);
+    }
+
     public function test_import_products_and_parties_then_export(): void
     {
         $this->setUpBusiness('wholesale');
@@ -183,29 +198,30 @@ class Phase3Test extends TestCase
         // Build an xlsx exactly like a user would fill the template.
         $write = function (string $type, array $rows) use ($tmp) {
             $book = new \PhpOffice\PhpSpreadsheet\Spreadsheet;
-            $book->getActiveSheet()->fromArray([\App\Services\ImportService::TEMPLATES[$type]['headings'], ...$rows]);
+            $book->getActiveSheet()->fromArray([self::OLD_HEADINGS[$type], ...$rows]);
             (new \PhpOffice\PhpSpreadsheet\Writer\Xlsx($book))->save($tmp.$type.'.xlsx');
 
             return new \Illuminate\Http\UploadedFile($tmp.$type.'.xlsx', $type.'.xlsx', null, null, true);
         };
 
         $bad = $write('products', [['Soap', 'S-1', '', 'Care', 'crates', 10, 12, 0, '', '', 0, 0], ['', 'S-2', '', '', 'pcs']]);
-        $this->post('/imports/products', ['file' => $bad])->assertSessionHas('import_errors', fn ($e) => isset($e[2], $e[3]) && str_contains($e[2][0], 'crates'));
+        $this->post('/imports/products', ['file' => $bad, 'date' => now()->toDateString()])->assertRedirect();
+        $this->assertTrue(session('import.products.result')['ok'] === false && isset(session('import.products.result')['errors'][2], session('import.products.result')['errors'][3]) && str_contains(session('import.products.result')['errors'][2][0], 'crates'));
         $this->assertSame(0, \App\Models\Product::count());
 
         $good = $write('products', [['Soap', 'S-1', '111', 'Care', 'pcs', 10, 12, 5, '3401.1100', '', 40, 10], ['Rice', 'R-1', '', 'Grocery', 'kg', 200, 240, 0, '', '', 0, 0]]);
-        $this->post('/imports/products', ['file' => $good])->assertSessionHas('success', 'Imported: 2 new, 0 updated.');
+        $this->importFile('products', $good)->assertSessionHas('success', 'Imported products.xlsx: 2 new, 0 updated.');
         $soap = \App\Models\Product::where('sku', 'S-1')->first();
         $this->assertSame('3401.1100', $soap->hs_code);
         $this->assertEquals(40.0, app(\App\Services\StockService::class)->onHand($soap->id));
         $this->assertSame(2, \App\Models\Category::count());
 
         $again = $write('products', [['Bath Soap', 'S-1', '111', 'Care', 'pcs', 11, 13, 5, '', '', 0, 0]]);
-        $this->post('/imports/products', ['file' => $again])->assertSessionHas('success', 'Imported: 0 new, 1 updated.');
+        $this->importFile('products', $again)->assertSessionHas('success', 'Imported products.xlsx: 0 new, 1 updated.');
         $this->assertSame('Bath Soap', $soap->fresh()->name);
 
         $parties = $write('parties', [['customer', 'Madina Store', 'C-9', '0300', '', '', 'Karachi', '', '', 50000, 15, 1200], ['supplier', 'Unity Foods', '', '', '', '', '', '', '', 0, 0, -3000]]);
-        $this->post('/imports/parties', ['file' => $parties])->assertSessionHas('success');
+        $this->importFile('parties', $parties)->assertSessionHas('success');
         $this->assertEquals(1200, Party::where('code', 'C-9')->first()->balance());
         $this->assertEquals(-3000, Party::where('name', 'Unity Foods')->first()->balance());
 

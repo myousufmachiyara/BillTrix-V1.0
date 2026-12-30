@@ -269,6 +269,7 @@ class InvoiceController extends Controller
             'warehouses' => Warehouse::where('is_active', true)->orderBy('name')->pluck('name', 'id'),
             'cashAccounts' => Account::cashOrBank()->orderBy('code')->get(['id', 'code', 'name', 'subtype']),
             'lines' => $this->formLines($invoice, $prefill),
+            'runningOffers' => Tenant::business()->feature('promotions') ? \App\Models\Promotion::running()->count() : 0,
         ];
     }
 
@@ -324,6 +325,8 @@ class InvoiceController extends Controller
             'customer_name' => ['nullable', 'string', 'max:100'],
             'customer_phone' => ['nullable', 'string', 'max:30'],
             'discount' => ['nullable', 'numeric', 'min:0'],
+            'apply_offers' => ['boolean'],
+            'coupon_code' => ['nullable', 'string', 'max:40'],
             'other_charges' => ['nullable', 'numeric', 'min:0'],
             'round_off' => ['nullable', 'numeric', 'between:-100,100'],
             'wht_rate' => ['nullable', 'numeric', 'between:0,100'],
