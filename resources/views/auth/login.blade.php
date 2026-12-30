@@ -43,7 +43,11 @@
         @else
             <button type="submit" class="btn btn-primary btn-lg w-100">{{ __('Continue') }} <i class="fas fa-arrow-right ms-1"></i></button>
         @endif
-        <p class="text-muted small text-center mt-2 mb-0">{{ __('For business owners. We will WhatsApp you to help set BillTrix up for your business.') }}</p>
+        <p class="small text-center mt-2 mb-1">{!! __('By continuing, you agree to our :terms and :privacy.', [
+            'terms' => '<a href="https://billtrix.com/terms-conditions/" target="_blank" rel="noopener">'.e(__('Terms & Conditions')).'</a>',
+            'privacy' => '<a href="https://billtrix.com/privacy-policy/" target="_blank" rel="noopener">'.e(__('Privacy Policy')).'</a>',
+        ]) !!}</p>
+        <p class="text-muted small text-center mt-0 mb-0">{{ __('For business owners. We will WhatsApp you to help set BillTrix up for your business.') }}</p>
     </form>
 @else
     @include('auth.partials.signin')
