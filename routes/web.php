@@ -77,12 +77,15 @@ Route::middleware(['auth', 'tenant'])->group(function () {
         Route::get('backup/points/{name}', [\App\Http\Controllers\Settings\BackupController::class, 'point'])->name('backup.point');
     });
 
-    // Spreadsheet import
-    Route::prefix('imports/{importType}')->whereIn('importType', ['products', 'parties'])->name('imports.')
+    // Spreadsheet import (Import Center)
+    Route::get('imports', [\App\Http\Controllers\Settings\ImportController::class, 'index'])->name('imports.index');
+    Route::prefix('imports/{importType}')->whereIn('importType', array_keys(\App\Imports\ImportRegistry::all()))->name('imports.')
         ->controller(\App\Http\Controllers\Settings\ImportController::class)->group(function () {
             Route::get('/', 'show')->name('show');
             Route::get('template', 'template')->name('template');
-            Route::post('/', 'store')->name('store');
+            Route::post('/', 'check')->name('check')->middleware('throttle:20,1');
+            Route::post('run', 'run')->name('run');
+            Route::delete('/', 'discard')->name('discard');
         });
 
     // Simple lookup lists: units, categories, price levels, tax rates.
@@ -109,6 +112,43 @@ Route::middleware(['auth', 'tenant'])->group(function () {
             Route::put('{entry}', 'update')->name('update');
             Route::delete('{entry}', 'destroy')->name('destroy');
         });
+
+    // Sale invoices made offline (queued on the device, sent when back online)
+    Route::get('offline/sales/catalog', [\App\Http\Controllers\Trade\OfflineSaleController::class, 'catalog'])->name('offline-sales.catalog');
+    Route::post('offline/sales', [\App\Http\Controllers\Trade\OfflineSaleController::class, 'store'])->name('offline-sales.store')->middleware('throttle:120,1');
+
+    // Shopify (several stores per business)
+    Route::middleware('feature:shopify')->prefix('settings/shopify')->name('shopify.')->controller(\App\Http\Controllers\Settings\ShopifyController::class)->group(function () {
+        Route::get('/', 'index')->name('index');
+        Route::post('/', 'store')->name('store')->middleware('throttle:10,1');
+        Route::get('{shopify}', 'show')->name('show');
+        Route::put('{shopify}', 'update')->name('update');
+        Route::delete('{shopify}', 'destroy')->name('destroy');
+        Route::post('{shopify}/orders/{order}/retry', 'retry')->name('retry');
+        Route::post('{shopify}/{action}', 'action')->name('action')->whereIn('action', ['import-products', 'push-products', 'push-stock', 'push-prices', 'import-orders']);
+    });
+
+    // Offers, discount vouchers and gift vouchers
+    Route::middleware('feature:promotions')->group(function () {
+        Route::resource('promotions', \App\Http\Controllers\Trade\PromotionController::class)->except(['show']);
+        Route::resource('voucher-codes', \App\Http\Controllers\Trade\CouponController::class)->except(['edit'])
+            ->parameters(['voucher-codes' => 'coupon'])->names('coupons');
+    });
+
+    // Production: recipes and production runs
+    Route::middleware('feature:production')->group(function () {
+        Route::resource('recipes', \App\Http\Controllers\Inventory\RecipeController::class)->except(['show']);
+        Route::resource('production', \App\Http\Controllers\Inventory\ProductionController::class)->only(['index', 'create', 'store', 'show', 'destroy']);
+    });
+
+    // Extra purchase expenses (landed cost)
+    Route::resource('purchase-expenses', \App\Http\Controllers\Trade\LandedCostController::class)->only(['index', 'create', 'store', 'show', 'destroy'])
+        ->parameters(['purchase-expenses' => 'landedCost'])->names('landed-costs');
+
+    // Day-end closing
+    Route::get('books/close', [\App\Http\Controllers\Accounting\BooksController::class, 'index'])->name('books.index');
+    Route::post('books/close', [\App\Http\Controllers\Accounting\BooksController::class, 'close'])->name('books.close');
+    Route::post('books/reopen', [\App\Http\Controllers\Accounting\BooksController::class, 'reopen'])->name('books.reopen');
 
     // Post-dated cheques
     Route::middleware('feature:pdc')->group(function () {
@@ -174,6 +214,7 @@ Route::middleware(['auth', 'tenant'])->group(function () {
         Route::post('pos', [PosController::class, 'store'])->name('pos.store');
         Route::get('pos/recent', [PosController::class, 'recent'])->name('pos.recent');
         Route::get('pos/catalog', [PosController::class, 'catalog'])->name('pos.catalog');
+        Route::get('pos/coupon', [PosController::class, 'coupon'])->name('pos.coupon')->middleware('throttle:60,1');
         Route::get('cash-sessions', [CashSessionController::class, 'index'])->name('cash-sessions.index');
         Route::post('cash-sessions', [CashSessionController::class, 'store'])->name('cash-sessions.store');
         Route::get('cash-sessions/{cashSession}', [CashSessionController::class, 'show'])->name('cash-sessions.show');

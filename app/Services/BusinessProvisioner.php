@@ -30,6 +30,7 @@ class BusinessProvisioner
             $model = Business::create([
                 'name' => $business['name'],
                 'category' => $business['category'] ?? 'retail',
+                'plan' => $business['plan'] ?? null,
                 'phone' => $business['phone'] ?? null,
                 'address' => $business['address'] ?? null,
             ]);

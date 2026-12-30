@@ -27,6 +27,11 @@ class Product extends Model
         ];
     }
 
+    public function shopifyLinks(): \Illuminate\Database\Eloquent\Relations\HasMany
+    {
+        return $this->hasMany(ShopifyLink::class);
+    }
+
     public function category(): BelongsTo
     {
         return $this->belongsTo(Category::class);

@@ -160,6 +160,47 @@ class DemoSeeder extends Seeder
 
             $vouchers->save('journal', ['date' => now()->subDays(35)->toDateString(), 'narration' => 'Capital introduced',
                 'lines' => [['account_id' => Account::system('bank')->id, 'debit' => 500000], ['account_id' => Account::system('capital')->id, 'credit' => 500000]]]);
+
+            $this->newModules($products, $customers, $suppliers, $wh, $grocery, $bev);
         });
+    }
+
+    /** Sample data for offers, vouchers, extra purchase expenses and production, so visitors see them working. */
+    private function newModules($products, $customers, $suppliers, $wh, $grocery, $bev): void
+    {
+        $cash = Account::system('cash');
+        // Offers and vouchers.
+        \App\Models\Promotion::create(['name' => 'Beverages 10% off', 'type' => 'percent', 'value' => 10, 'applies_to' => 'category', 'category_id' => $bev->id, 'starts_on' => now()->subDays(3), 'ends_on' => now()->addDays(30)]);
+        $soapOffer = \App\Models\Promotion::create(['name' => 'Soap: buy 2 get 1 free', 'type' => 'buy_get', 'buy_qty' => 2, 'get_qty' => 1, 'applies_to' => 'products']);
+        $soapOffer->products()->sync([$products[5]->id]);
+        \App\Models\Promotion::create(['name' => '5% off bills of Rs 20,000+', 'type' => 'bill', 'value' => 5, 'min_amount' => 20000]);
+        \App\Models\Coupon::create(['code' => 'WELCOME500', 'kind' => 'discount', 'value_type' => 'amount', 'value' => 500, 'min_amount' => 5000, 'expires_on' => now()->addMonths(3)]);
+        try {
+            app(\App\Services\CouponService::class)->issueGift(['code' => 'GV-DEMO-2000', 'value' => 2000, 'account_id' => $cash->id, 'party_id' => $customers[0]->id]);
+        } catch (\Throwable) {
+        }
+
+        // Extra purchase expenses on the latest purchase bill.
+        if ($bill = \App\Models\Invoice::where('type', 'purchase')->latest('date')->first()) {
+            try {
+                app(\App\Services\LandedCostService::class)->create(['date' => $bill->date->toDateString(), 'method' => 'value', 'invoice_ids' => [$bill->id], 'notes' => 'Truck from Hub',
+                    'charges' => [['description' => 'Transport', 'amount' => 3500, 'party_id' => $suppliers[0]->id], ['description' => 'Loading / unloading', 'amount' => 800, 'account_id' => $cash->id]]]);
+            } catch (\Throwable) {
+            }
+        }
+
+        // Production: a ration bag packed from stock items.
+        $bagUnit = Unit::where('short_name', 'pcs')->value('id');
+        $ration = Product::create(['name' => 'Ramadan Ration Bag', 'sku' => 'RATION-01', 'category_id' => $grocery->id, 'unit_id' => $bagUnit, 'sale_price' => 4950, 'purchase_price' => 0, 'reorder_level' => 5]);
+        $recipe = \App\Models\Recipe::create(['name' => 'Ration Bag (standard)', 'product_id' => $ration->id, 'output_quantity' => 1, 'labour_cost' => 60, 'notes' => 'Packing and bag']);
+        foreach ([[$products[1], 5], [$products[2], 3], [$products[0], 2], [$products[3], 1]] as [$p, $q]) {
+            $recipe->items()->create(['product_id' => $p->id, 'quantity' => $q]);
+        }
+        try {
+            app(\App\Services\ProductionService::class)->save(['date' => now()->subDays(2)->toDateString(), 'warehouse_id' => $wh->id, 'recipe_id' => $recipe->id, 'product_id' => $ration->id,
+                'quantity' => 8, 'labour_cost' => 480, 'items' => $recipe->items->map(fn ($i) => ['product_id' => $i->product_id, 'quantity' => (float) $i->quantity * 8])->all()]);
+        } catch (\Throwable) {
+            // not enough random stock — the recipe is still there to try
+        }
     }
 }

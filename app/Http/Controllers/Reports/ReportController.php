@@ -43,7 +43,7 @@ class ReportController extends Controller
     {
         $this->allow('reports.profit');
         [$from, $to] = $this->range($request, now()->startOfMonth());
-        $mode = in_array($request->query('compare'), ['previous', 'last_year', 'custom'], true) ? $request->query('compare') : null;
+        $mode = in_array($request->query('compare'), ['previous', 'last_year', 'custom'], true) && \App\Support\Tenant::business()->planAllows('pl_compare') ? $request->query('compare') : null;
         $range = ReportService::comparisonRange($from, $to, $mode,
             $request->query('cfrom') && strtotime($request->query('cfrom')) ? date('Y-m-d', strtotime($request->query('cfrom'))) : null,
             $request->query('cto') && strtotime($request->query('cto')) ? date('Y-m-d', strtotime($request->query('cto'))) : null);

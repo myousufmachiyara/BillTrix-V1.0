@@ -33,6 +33,9 @@ class BusinessController extends Controller
         'wht' => ['Withholding tax', 'Collect income tax on sales and deduct it on purchases at filer / non-filer rates.'],
         'batches' => ['Batches & expiry', 'Track batch numbers and expiry dates for selected products (FEFO picking).'],
         'pdc' => ['Post-dated cheques', 'Track cheques received and issued until they clear or bounce. They post to the accounts only when they clear.'],
+        'promotions' => ['Offers & vouchers', 'Automatic offers (% off, buy X get Y, bill discounts), discount voucher codes and gift vouchers.'],
+        'production' => ['Production', 'Recipes (bills of materials) and production runs: raw materials are used up and finished goods come in at their real cost.'],
+        'shopify' => ['Shopify', 'Connect Shopify stores: link products, send stock and prices, and bill Shopify orders automatically.'],
         'variants' => ['Product variations', 'Sizes, colours and other options per product, each with its own SKU, barcode, price and stock.'],
     ];
 
@@ -85,12 +88,15 @@ class BusinessController extends Controller
             'notify' => ['array'],
             'notify_received_days' => ['nullable', 'integer', 'between:0,30'],
             'notify_issued_days' => ['nullable', 'integer', 'between:0,30'],
+            'backdate_days' => ['nullable', 'integer', 'between:0,3650'],
         ]);
 
         // Store every switch explicitly so changing the category preset later doesn't flip them.
         $settings = $business->settings ?? [];
         foreach (array_keys(self::FEATURES) as $key) {
-            $settings[$key] = (bool) ($data['features'][$key] ?? false);
+            if ($business->planAllows($key)) {   // features outside the plan keep their saved switch for when the plan changes
+                $settings[$key] = (bool) ($data['features'][$key] ?? false);
+            }
         }
         foreach (array_keys(\App\Services\Alerts::TYPES) as $key) {
             $settings['notify_'.$key] = (bool) ($data['notify'][$key] ?? false);
@@ -98,6 +104,9 @@ class BusinessController extends Controller
         $settings['notify_received_days'] = (int) ($data['notify_received_days'] ?? 1);
         $settings['notify_issued_days'] = (int) ($data['notify_issued_days'] ?? 3);
         $settings['notify_push'] = $request->boolean('notify_push');
+        if ($request->has('backdate_days')) {
+            $settings['backdate_days'] = ($data['backdate_days'] ?? null) === null ? null : (int) $data['backdate_days'];
+        }
         $settings['invoice_layout'] = $data['invoice_layout'];
         $settings['thermal_width'] = (int) $data['thermal_width'];
         $settings['invoice_footer'] = $data['invoice_footer'];

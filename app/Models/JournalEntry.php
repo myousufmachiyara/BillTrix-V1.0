@@ -14,6 +14,18 @@ class JournalEntry extends Model
 {
     use Auditable, BelongsToBranch, BelongsToBusiness;
 
+    /** Entries on closed days (or outside the user's back-date window) can't be changed or deleted. */
+    protected static function booted(): void
+    {
+        static::deleting(fn (self $row) => \App\Support\Books::check($row->getOriginal('date') ?? $row->date, changing: true));
+        static::updating(function (self $row) {
+            if ($row->isDirty('date')) {
+                \App\Support\Books::check($row->getOriginal('date'), changing: true);
+                \App\Support\Books::check($row->date);
+            }
+        });
+    }
+
     public const VOUCHER_TYPES = ['receipt' => 'Receipt', 'payment' => 'Payment', 'journal' => 'Journal', 'contra' => 'Contra (Cash/Bank Transfer)'];
 
     protected $fillable = ['branch_id', 'number', 'type', 'date', 'source_type', 'source_id', 'party_id', 'reference', 'narration', 'amount', 'created_by'];

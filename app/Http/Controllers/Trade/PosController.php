@@ -43,6 +43,7 @@ class PosController extends Controller
             'quick' => $this->rows(Product::with(['unit', 'units.unit', 'taxRate', 'prices'])->where('is_active', true)
                 ->withCount(['movements as sold' => fn ($q) => $q->where('type', 'sale')->whereDate('date', '>=', now()->subDays(30)->toDateString())])
                 ->orderByDesc('sold')->orderBy('name')->limit(48)->get(), $warehouse?->id)->take(60)->values(),
+            'offers' => app(\App\Services\PromotionService::class)->forPos(),
             'accounts' => Account::cashOrBank()->orderByRaw("CASE WHEN subtype = 'cash' THEN 0 ELSE 1 END")->orderBy('code')->get(['id', 'name', 'subtype']),
         ]);
     }
@@ -67,8 +68,11 @@ class PosController extends Controller
             'items.*.discount_percent' => ['nullable', 'numeric', 'between:0,100'],
             'items.*.tax_rate' => ['nullable', 'numeric', 'between:0,100'],
             'payments' => ['array'],
-            'payments.*.account_id' => ['required', $this->owned('accounts')->whereIn('subtype', ['cash', 'bank'])],
+            'payments.*.account_id' => ['required_without:payments.*.gift_code', 'nullable', $this->owned('accounts')->whereIn('subtype', ['cash', 'bank'])],
+            'payments.*.gift_code' => ['nullable', 'string', 'max:40'],
             'payments.*.amount' => ['required', 'numeric', 'min:0'],
+            'apply_offers' => ['boolean'],
+            'coupon_code' => ['nullable', 'string', 'max:40'],
             // Offline POS: the device's id for the bill and when it was rung up.
             'client_uuid' => ['nullable', 'uuid'],
             'sold_at' => ['nullable', 'date', 'before_or_equal:today', 'after_or_equal:'.now()->subDays(7)->toDateString()],
@@ -85,12 +89,18 @@ class PosController extends Controller
         }
 
         $paid = collect($data['payments'] ?? [])->sum('amount');
+        // A bill rung up offline keeps its day; if that day has since been closed it goes on the first open day.
+        $date = ! empty($data['sold_at']) ? substr($data['sold_at'], 0, 10) : now()->toDateString();
+        if (\App\Support\Books::isClosed($date)) {
+            $data['notes'] = trim(__('Rung up offline on :date.', ['date' => \Carbon\Carbon::parse($date)->format('d-m-Y')]).' '.($data['notes'] ?? ''));
+            $date = \App\Support\Books::firstOpenDate()->toDateString();
+        }
         try {
-            $invoice = $invoices->save('sale', collect($data)->except('sold_at')->all() + [
-                'date' => ! empty($data['sold_at']) ? substr($data['sold_at'], 0, 10) : now()->toDateString(),
+            $invoice = \App\Support\Books::asDevice(fn () => $invoices->save('sale', collect($data)->except('sold_at')->all() + [
+                'date' => $date,
                 'cash_session_id' => $session?->id,
                 'payment_mode' => $paid > 0 ? 'cash' : 'credit',
-            ]);
+            ]));
         } catch (\Illuminate\Database\UniqueConstraintViolationException $e) {
             // Two copies of the same offline bill arrived together; the other one won.
             $invoice = Invoice::where('client_uuid', $data['client_uuid'] ?? '')->first() ?? throw $e;
@@ -129,6 +139,7 @@ class PosController extends Controller
 
         return response()->json([
             'generated_at' => now()->toIso8601String(),
+            'offers' => app(\App\Services\PromotionService::class)->forPos(),
             'products' => $this->rows($products, $warehouseId, $walkInLevel)->values(),
         ]);
     }
@@ -137,7 +148,7 @@ class PosController extends Controller
      * POS rows: one per product, or one per active variation for products with
      * variations. Each has its own SKU, barcode, walk-in price and stock.
      */
-    private function rows($products, ?int $warehouseId, ?int $level = null)
+    public function rows($products, ?int $warehouseId, ?int $level = null)
     {
         $level ??= Party::where('is_walk_in', true)->value('price_level_id');
         $products->loadMissing(['variants' => fn ($v) => $v->where('is_active', true)]);
@@ -163,6 +174,26 @@ class PosController extends Controller
                 'image' => $p->image_path ? asset('storage/'.$p->image_path) : null,
             ];
         }));
+    }
+
+    /** Checks a discount voucher or gift voucher code at the counter. */
+    public function coupon(Request $request): JsonResponse
+    {
+        $this->allow('pos.use');
+        $data = $request->validate(['code' => ['required', 'string', 'max:40'], 'kind' => ['required', 'in:discount,gift'], 'total' => ['nullable', 'numeric'], 'party_id' => ['nullable', 'integer']]);
+        abort_unless(Tenant::business()->feature('promotions'), 404);
+        $service = app(\App\Services\CouponService::class);
+        $coupon = $service->find($data['code'], $data['kind']);
+        if (! $coupon) {
+            return response()->json(['ok' => false, 'message' => $data['kind'] === 'gift' ? __('No gift voucher with code :c.', ['c' => strtoupper($data['code'])]) : __('No discount voucher with code :c.', ['c' => strtoupper($data['code'])])], 422);
+        }
+        $party = Party::find($data['party_id'] ?? 0);
+        if ($why = $service->usable($coupon, (float) ($data['total'] ?? 0), $party && ! $party->is_walk_in ? $party->id : null)) {
+            return response()->json(['ok' => false, 'message' => $why], 422);
+        }
+
+        return response()->json(['ok' => true, 'code' => $coupon->code, 'kind' => $coupon->kind, 'value_type' => $coupon->value_type, 'value' => (float) $coupon->value,
+            'min_amount' => (float) $coupon->min_amount, 'balance' => $coupon->balance(), 'label' => $coupon->describe()]);
     }
 
     /** The cashier's recent bills, for reprint or return. */

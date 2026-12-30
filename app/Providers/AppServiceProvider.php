@@ -52,6 +52,12 @@ class AppServiceProvider extends ServiceProvider
             'category' => \App\Models\Category::class,
             'unit' => \App\Models\Unit::class,
             'cheque' => \App\Models\Cheque::class,
+            'landed_cost' => \App\Models\LandedCost::class,
+            'promotion' => \App\Models\Promotion::class,
+            'coupon' => \App\Models\Coupon::class,
+            'shopify_store' => \App\Models\ShopifyStore::class,
+            'production' => \App\Models\Production::class,
+            'recipe' => \App\Models\Recipe::class,
         ]);
 
         // Sign-ins in the audit trail.

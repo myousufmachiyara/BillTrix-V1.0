@@ -5,7 +5,7 @@
  *  - Other pages: network first, cached copy or the offline page when there's no connection.
  *  - Data requests (JSON) and every POST always go to the network; the page decides what to do offline.
  */
-const VERSION = 'bt-v4';
+const VERSION = 'bt-v5';
 const STATIC = `${VERSION}-static`;
 const PAGES = `${VERSION}-pages`;
 const scope = self.registration.scope;
@@ -15,7 +15,7 @@ const PRECACHE = [
     'assets/vendor/font-awesome/css/all.min.css', 'assets/vendor/jquery/jquery.min.js',
     'assets/vendor/select2/css/select2.css', 'assets/vendor/select2/js/select2.min.js',
     'assets/vendor/select2-bootstrap-theme/select2-bootstrap.min.css',
-    'assets/css/pos.css', 'assets/js/billtrix.js', 'assets/js/pos.js',
+    'assets/css/pos.css', 'assets/js/billtrix.js', 'assets/js/pos.js', 'assets/js/invoice.js',
 ].map((p) => new URL(p, scope).toString());
 
 self.addEventListener('install', (event) => {

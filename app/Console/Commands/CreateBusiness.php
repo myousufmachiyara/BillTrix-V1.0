@@ -19,6 +19,7 @@ class CreateBusiness extends Command
     {
         $name = text('Business name', required: true);
         $category = select('Business type', config('billtrix.categories'), default: 'retail');
+        $plan = select('Plan', collect(config('billtrix.plans'))->map(fn ($p) => $p['label'])->all(), default: config('billtrix.default_plan'));
         $owner = text('Owner name', required: true);
         $email = text('Owner email (login)', required: true, validate: fn ($v) => filter_var($v, FILTER_VALIDATE_EMAIL) ? null : 'Enter a valid email.');
         $username = text('Username (optional, e.g. admin)', validate: fn ($v) => match (true) {
@@ -29,7 +30,7 @@ class CreateBusiness extends Command
         });
         $pass = password('Password (min 8)', required: true, validate: fn ($v) => strlen($v) >= 8 ? null : 'At least 8 characters.');
 
-        $user = $provisioner->create(['name' => $name, 'category' => $category],
+        $user = $provisioner->create(['name' => $name, 'category' => $category, 'plan' => $plan],
             ['name' => $owner, 'email' => $email, 'username' => $username ?: null, 'password' => $pass]);
         $this->info("Business #{$user->business_id} created. Sign in with ".($username ?: $email).'.');
 

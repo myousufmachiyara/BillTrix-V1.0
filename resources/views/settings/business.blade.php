@@ -59,11 +59,27 @@
             </x-card>
             @endcan
             <x-card title="Features">
+                <p class="mb-2">{{ __('Your plan') }}: <span class="badge bg-primary">{{ $b->planLabel() }}</span></p>
                 <p class="text-muted">{{ __('Switch on only what your business uses. Everything else stays out of the way.') }}</p>
                 <div class="row">
                     @foreach ($features as $key => [$label, $help])
-                        <x-check name="features[{{ $key }}]" :label="$label" :help="$help" :checked="$b->feature($key)" col="col-12" />
+                        @if ($b->planAllows($key))
+                            <x-check name="features[{{ $key }}]" :label="$label" :help="$help" :checked="$b->feature($key)" col="col-12" />
+                        @else
+                            <x-check name="features[{{ $key }}]" :label="$label" :badge="$b->planLabel($b::planFor($key))" :help="__('Part of the :plan plan. Contact BillTrix to upgrade.', ['plan' => $b->planLabel($b::planFor($key))])" :checked="false" col="col-12" disabled />
+                        @endif
                     @endforeach
+                </div>
+            </x-card>
+            <x-card title="Books & dates" id="books">
+                <div class="row">
+                    <x-input name="backdate_days" label="Staff can enter past dates up to (days back)" type="number" min="0" max="3650" :value="$b->setting('backdate_days')" placeholder="{{ __('No limit') }}" col="col-md-7"
+                        help="Blank = no limit. 0 = today only. Owners, managers and accountants (books.backdate) can go further back." />
+                    <div class="col-md-5 mb-3">
+                        <label class="form-label">{{ __('Books closed up to') }}</label>
+                        <div class="form-control-plaintext">{{ ($c = \App\Support\Books::closedThrough()) ? $c->format('d-m-Y') : __('Not closed yet') }}
+                            @can('books.close')<a href="{{ route('books.index') }}" class="ms-1">{{ __('Day close') }}</a>@endcan</div>
+                    </div>
                 </div>
             </x-card>
             <x-card title="Notifications">

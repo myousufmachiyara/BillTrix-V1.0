@@ -12,7 +12,7 @@ class Audit
     /** Fields that change on every save or are secret. */
     private const IGNORE = ['created_at', 'updated_at', 'remember_token', 'last_login_at', 'avg_cost', 'paid_amount', 'fulfilled_quantity', 'fbr_attempts'];
 
-    private const SECRET = ['password', 'fbr_token'];
+    private const SECRET = ['password', 'fbr_token', 'encrypted_token', 'encrypted_client_id', 'encrypted_client_secret', 'oauth_state'];
 
     public static function model(string $event, Model $model): void
     {

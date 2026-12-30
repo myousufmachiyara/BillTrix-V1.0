@@ -18,6 +18,11 @@
                         <a href="{{ route('invoices.create', [$type === 'sale' ? 'sale-returns' : 'purchase-returns', 'from' => $invoice->id]) }}" class="btn btn-sm btn-warning"><i class="fas fa-undo"></i> {{ __('Return') }}</a>
                     @endcan
                 @endif
+                @if ($type === 'purchase')
+                    @can('purchases.create')
+                        <a href="{{ route('landed-costs.create', ['invoice' => [$invoice->id]]) }}" class="btn btn-sm btn-default" title="{{ __('Customs, transport, clearing … added to the cost of these items') }}"><i class="fas fa-truck-loading"></i> {{ __('Add expenses') }}</a>
+                    @endcan
+                @endif
                 @if ($invoice->balance > 0 && ! $invoice->party->is_walk_in)
                     @can('vouchers.create')
                         <a href="{{ route('vouchers.create', [in_array($type, ['sale', 'purchase_return']) ? 'receipt' : 'payment', 'party_id' => $invoice->party_id, 'invoice_id' => $invoice->id]) }}" class="btn btn-sm btn-primary"><i class="fas fa-money-bill"></i> {{ in_array($type, ['sale', 'purchase_return']) ? 'Receive' : 'Pay' }}</a>
@@ -120,6 +125,19 @@
                         <li class="list-group-item d-flex justify-content-between">
                             <a href="{{ route('invoices.show', [$type === 'sale' ? 'sale-returns' : 'purchase-returns', $r]) }}">{{ $r->number }}</a>
                             <span class="num">{{ money($r->total) }}</span>
+                        </li>
+                    @endforeach
+                </ul>
+            </x-card>
+        @endif
+
+        @if ($type === 'purchase' && ($extras = \App\Models\LandedCost::whereHas('invoices', fn ($q) => $q->whereKey($invoice->id))->get())->isNotEmpty())
+            <x-card title="Extra expenses" :body="false">
+                <ul class="list-group list-group-flush">
+                    @foreach ($extras as $lc)
+                        <li class="list-group-item d-flex justify-content-between">
+                            <a href="{{ route('landed-costs.show', $lc) }}">{{ $lc->number }}</a>
+                            <span class="num">{{ money($lc->total) }}</span>
                         </li>
                     @endforeach
                 </ul>

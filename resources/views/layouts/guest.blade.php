@@ -30,7 +30,7 @@
                     @yield('content')
                 </div>
             </div>
-            <p class="text-center text-muted mt-3 mb-3">&copy; {{ date('Y') }} {{ __('BillTrix — software that adapts to your business.') }}</p>
+            <p class="text-center text-muted mt-3 mb-3">&copy; {{ date('Y') }} {{ __('BillTrix — Billing, stock and udhaar ledger software.') }}</p>
         </div>
     </section>
 </body>

@@ -127,7 +127,7 @@ class PartyController extends Controller
         }
         $type = $party->isCustomer() ? 'customer' : 'supplier';
         DB::transaction(function () use ($party) {
-            JournalEntry::where('source_type', 'party')->where('source_id', $party->id)->delete();
+            JournalEntry::where('source_type', 'party')->where('source_id', $party->id)->get()->each->delete();
             $party->delete();
         });
 

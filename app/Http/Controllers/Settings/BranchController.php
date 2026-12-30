@@ -23,6 +23,10 @@ class BranchController extends Controller
     public function store(Request $request): RedirectResponse
     {
         $this->allow('branches.create');
+        $business = \App\Support\Tenant::business();
+        if (($max = $business->maxBranches()) !== null && Branch::count() >= $max) {
+            return back()->withErrors(['name' => __('The :plan plan includes :n branch. Contact BillTrix to upgrade for more branches.', ['plan' => $business->planLabel(), 'n' => $max])]);
+        }
         $branch = Branch::create($this->validated($request));
         $branch->warehouses()->create(['name' => $branch->name.' Store']);
 

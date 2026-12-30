@@ -12,7 +12,11 @@ class RequireFeature
 {
     public function handle(Request $request, Closure $next, string $feature): Response
     {
-        abort_unless(Tenant::business()->feature($feature), 404);
+        $business = Tenant::business();
+        if (! $business->planAllows($feature)) {
+            abort(403, __('This is part of the :plan plan. Contact BillTrix to upgrade.', ['plan' => $business->planLabel($business::planFor($feature))]));
+        }
+        abort_unless($business->feature($feature), 404);
 
         return $next($request);
     }

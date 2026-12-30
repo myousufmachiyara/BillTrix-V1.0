@@ -37,8 +37,8 @@
                         @endcanany
                     @endfeature
 
-                    @canany(['sales.view', 'sale_returns.view', 'parties.view'])
-                    <li class="nav-parent {{ in_array($doc, ['sales', 'sale-returns']) || in_array($od, ['quotations', 'sales-orders']) || request()->routeIs('deliveries.*') || ($vt === 'receipt') || request('type') === 'customer' ? 'nav-expanded nav-active' : '' }}">
+                    @canany(['sales.view', 'sale_returns.view', 'parties.view', 'promotions.view'])
+                    <li class="nav-parent {{ in_array($doc, ['sales', 'sale-returns']) || in_array($od, ['quotations', 'sales-orders']) || request()->routeIs('deliveries.*') || ($vt === 'receipt') || request('type') === 'customer' || request()->routeIs('promotions.*', 'coupons.*') ? 'nav-expanded nav-active' : '' }}">
                         <a class="nav-link" href="#"><i class="fas fa-shopping-cart"></i><span>{{ __('Sales') }}</span></a>
                         <ul class="nav nav-children">
                             @can('sales.create')<li><a class="nav-link" href="{{ route('invoices.create', 'sales') }}">{{ __('New Sale') }}</a></li>@endcan
@@ -49,24 +49,39 @@
                             @can('sale_returns.view')<li class="{{ $doc === 'sale-returns' ? 'nav-active' : '' }}"><a class="nav-link" href="{{ route('invoices.index', 'sale-returns') }}">{{ __('Sale Returns') }}</a></li>@endcan
                             @can('parties.view')<li><a class="nav-link" href="{{ route('parties.index', ['type' => 'customer']) }}">{{ __('Customers') }}</a></li>@endcan
                             @can('vouchers.view')<li class="{{ $vt === 'receipt' ? 'nav-active' : '' }}"><a class="nav-link" href="{{ route('vouchers.index', 'receipt') }}">{{ __('Receipts') }}</a></li>@endcan
+                            @feature('promotions')@can('promotions.view')<li class="{{ $is('promotions.*', 'coupons.*') }}"><a class="nav-link" href="{{ route('promotions.index') }}">{{ __('Offers & Vouchers') }}</a></li>@endcan @endfeature
                             @if (($business?->setting('fbr_mode') ?? 'off') !== 'off')<li class="{{ $is('fbr.*') }}"><a class="nav-link" href="{{ route('fbr.index') }}">{{ __('FBR Reporting') }}</a></li>@endif
                         </ul>
                     </li>
                     @endcanany
 
                     @canany(['purchases.view', 'purchase_returns.view', 'parties.view'])
-                    <li class="nav-parent {{ in_array($doc, ['purchases', 'purchase-returns']) || $od === 'purchase-orders' || ($vt === 'payment') || request('type') === 'supplier' ? 'nav-expanded nav-active' : '' }}">
+                    <li class="nav-parent {{ in_array($doc, ['purchases', 'purchase-returns']) || $od === 'purchase-orders' || ($vt === 'payment') || request('type') === 'supplier' || request()->routeIs('landed-costs.*') ? 'nav-expanded nav-active' : '' }}">
                         <a class="nav-link" href="#"><i class="fas fa-truck-loading"></i><span>{{ __('Purchases') }}</span></a>
                         <ul class="nav nav-children">
                             @can('purchases.create')<li><a class="nav-link" href="{{ route('invoices.create', 'purchases') }}">{{ __('New Purchase') }}</a></li>@endcan
                             @feature('purchase_orders')@can('purchase_orders.view')<li class="{{ $od === 'purchase-orders' ? 'nav-active' : '' }}"><a class="nav-link" href="{{ route('orders.index', 'purchase-orders') }}">{{ __('Purchase Orders') }}</a></li>@endcan @endfeature
                             @can('purchases.view')<li class="{{ $doc === 'purchases' ? 'nav-active' : '' }}"><a class="nav-link" href="{{ route('invoices.index', 'purchases') }}">{{ __('Purchase Invoices') }}</a></li>@endcan
                             @can('purchase_returns.view')<li class="{{ $doc === 'purchase-returns' ? 'nav-active' : '' }}"><a class="nav-link" href="{{ route('invoices.index', 'purchase-returns') }}">{{ __('Purchase Returns') }}</a></li>@endcan
+                            @can('purchases.view')<li class="{{ $is('landed-costs.*') }}"><a class="nav-link" href="{{ route('landed-costs.index') }}">{{ __('Extra Expenses') }}</a></li>@endcan
                             @can('parties.view')<li><a class="nav-link" href="{{ route('parties.index', ['type' => 'supplier']) }}">{{ __('Suppliers') }}</a></li>@endcan
                             @can('vouchers.view')<li class="{{ $vt === 'payment' ? 'nav-active' : '' }}"><a class="nav-link" href="{{ route('vouchers.index', 'payment') }}">{{ __('Payments') }}</a></li>@endcan
                         </ul>
                     </li>
                     @endcanany
+
+                    @feature('production')
+                    @can('production.view')
+                    <li class="nav-parent {{ $open('production.*', 'recipes.*') }}">
+                        <a class="nav-link" href="#"><i class="fas fa-industry"></i><span>{{ __('Production') }}</span></a>
+                        <ul class="nav nav-children">
+                            @can('production.create')<li class="{{ $is('production.create') }}"><a class="nav-link" href="{{ route('production.create') }}">{{ __('New Production') }}</a></li>@endcan
+                            <li class="{{ $is('production.index', 'production.show') }}"><a class="nav-link" href="{{ route('production.index') }}">{{ __('Production Runs') }}</a></li>
+                            <li class="{{ $is('recipes.*') }}"><a class="nav-link" href="{{ route('recipes.index') }}">{{ __('Recipes (BOM)') }}</a></li>
+                        </ul>
+                    </li>
+                    @endcan
+                    @endfeature
 
                     @canany(['products.view', 'stock.view'])
                     <li class="nav-parent {{ $open('products.*', 'stock-adjustments.*', 'stock-transfers.*', 'attributes.*', 'labels.*') }} {{ in_array(request()->route('master'), ['units', 'categories']) ? 'nav-expanded nav-active' : '' }}">
@@ -93,8 +108,8 @@
                     </li>
                     @endcanany
 
-                    @canany(['accounts.view', 'vouchers.view', 'cheques.view'])
-                    <li class="nav-parent {{ $open('accounts.*', 'cheques.*') }} {{ in_array($vt, ['journal', 'contra']) ? 'nav-expanded nav-active' : '' }}">
+                    @canany(['accounts.view', 'vouchers.view', 'cheques.view', 'books.close'])
+                    <li class="nav-parent {{ $open('accounts.*', 'cheques.*', 'books.*') }} {{ in_array($vt, ['journal', 'contra']) ? 'nav-expanded nav-active' : '' }}">
                         <a class="nav-link" href="#"><i class="fas fa-book"></i><span>{{ __('Accounts') }}</span></a>
                         <ul class="nav nav-children">
                             @can('accounts.view')<li class="{{ $is('accounts.*') }}"><a class="nav-link" href="{{ route('accounts.index') }}">{{ __('Chart of Accounts') }}</a></li>@endcan
@@ -104,6 +119,7 @@
                                 <li class="{{ $vt === 'contra' ? 'nav-active' : '' }}"><a class="nav-link" href="{{ route('vouchers.index', 'contra') }}">{{ __('Cash ⇄ Bank Transfers') }}</a></li>
                                 <li class="{{ $vt === 'journal' ? 'nav-active' : '' }}"><a class="nav-link" href="{{ route('vouchers.index', 'journal') }}">{{ __('Journal Vouchers') }}</a></li>
                             @endcan
+                            @can('books.close')<li class="{{ $is('books.*') }}"><a class="nav-link" href="{{ route('books.index') }}">{{ __('Day close') }}</a></li>@endcan
                             @feature('pdc')
                                 @can('cheques.view')<li class="{{ $is('cheques.*') }}"><a class="nav-link" href="{{ route('cheques.index', ['status' => 'open']) }}">{{ __('Cheques (PDC)') }}</a></li>@endcan
                             @endfeature
@@ -123,8 +139,8 @@
                     </li>
                     @endcan
 
-                    @canany(['settings.manage', 'users.view', 'roles.view', 'branches.view'])
-                    <li class="nav-parent {{ $open('settings.*') }} {{ in_array(request()->route('master'), ['price-levels', 'tax-rates']) ? 'nav-expanded nav-active' : '' }}">
+                    @canany(['settings.manage', 'users.view', 'roles.view', 'branches.view', 'imports.products', 'imports.parties', 'imports.accounts', 'imports.opening', 'imports.purchases', 'imports.sales', 'shopify.manage'])
+                    <li class="nav-parent {{ $open('settings.*', 'imports.*', 'shopify.*') }} {{ in_array(request()->route('master'), ['price-levels', 'tax-rates']) ? 'nav-expanded nav-active' : '' }}">
                         <a class="nav-link" href="#"><i class="fas fa-cog"></i><span>{{ __('Settings') }}</span></a>
                         <ul class="nav nav-children">
                             @can('settings.manage')<li class="{{ $is('settings.business') }}"><a class="nav-link" href="{{ route('settings.business') }}">{{ __('Business & Features') }}</a></li>@endcan
@@ -132,6 +148,8 @@
                             @can('users.view')<li class="{{ $is('settings.users.*') }}"><a class="nav-link" href="{{ route('settings.users.index') }}">{{ __('Users') }}</a></li>@endcan
                             @can('roles.view')<li class="{{ $is('settings.roles.*') }}"><a class="nav-link" href="{{ route('settings.roles.index') }}">{{ __('Roles & Permissions') }}</a></li>@endcan
                             @can('audit.view')<li class="{{ $is('settings.audit') }}"><a class="nav-link" href="{{ route('settings.audit') }}">{{ __('Audit Trail') }}</a></li>@endcan
+                            @feature('shopify')@can('shopify.manage')<li class="{{ $is('shopify.*') }}"><a class="nav-link" href="{{ route('shopify.index') }}">{{ __('Shopify') }}</a></li>@endcan @endfeature
+                            @canany(['imports.products', 'imports.parties', 'imports.accounts', 'imports.opening', 'imports.purchases', 'imports.sales'])<li class="{{ $is('imports.*') }}"><a class="nav-link" href="{{ route('imports.index') }}">{{ __('Import Center') }}</a></li>@endcanany
                             @can('backups.download')<li class="{{ $is('settings.backup') }}"><a class="nav-link" href="{{ route('settings.backup') }}">{{ __('Backup & Export') }}</a></li>@endcan
                             @can('settings.manage')
                                 @feature('price_levels')<li><a class="nav-link" href="{{ route('masters.index', 'price-levels') }}">{{ __('Price Levels') }}</a></li>@endfeature

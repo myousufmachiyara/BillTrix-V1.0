@@ -185,6 +185,7 @@ class StockService
             ->get();
 
         foreach ($movements as $m) {
+            \App\Support\Books::check($m->date, changing: true);
             $product = $this->lockProduct(Product::findOrFail($m->product_id));
             $variant = $m->variant_id ? ProductVariant::whereKey($m->variant_id)->lockForUpdate()->firstOrFail() : null;
             $holder = $variant ?? $product;
@@ -224,6 +225,7 @@ class StockService
 
     private function move(Product $product, int $warehouseId, float $qty, float $unitCost, string $date, string $type, Model $source, ?string $reason, ?int $batchId = null, ?ProductVariant $variant = null): void
     {
+        \App\Support\Books::check($date);
         $balance = $this->lockBalance($product->id, $warehouseId, $variant?->id);
         $balance->quantity = (float) $balance->quantity + $qty;
         $balance->save();
